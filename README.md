@@ -1,6 +1,6 @@
-# HematoBrowser and Bloodium
+# HematoBrowser
 
-HematoBrowser is an experimental browser built in Blood. **Bloodium** is its reusable web engine and, eventually, its standalone browser platform. Both live in this monorepo; they are not Chromium forks and do not embed Chromium, Blink, V8 or WebKit. Chromium's architecture is a reference, while web standards and reproducible conformance suites define behavior.
+HematoBrowser is an experimental browser built in Blood. **Bloodium** is its reusable web engine and, eventually, its standalone browser platform. [Bloodium](https://github.com/melkyfb/Bloodium) is an independent engine repository pinned at `vendor/bloodium` as a Git submodule. Neither embeds Chromium, Blink, V8 or WebKit. Chromium's architecture is a reference, while web standards and reproducible conformance suites define behavior.
 
 **Status: pre-alpha laboratory software.** Trusted local fixtures and loopback HTTP are supported; an experimental headless HTTPS path now renders static public UTF-8 HTML with the pinned, unaudited Blood TLS 1.3 provider. Remote scripts are disabled. No production security or standards-conformance claim; do not enter credentials. Renderer children use preliminary Linux x86-64 seccomp and resource limits. The X11/XWayland laboratory supports bounded static public HTTPS pages with restricted same-origin resources, native navigation, keyboard shortcuts and up to four independent tabs. The legacy viewport is fixed at 800×600; an opt-in responsive mode supports bounded live reflow up to 1920×1200. Full CSS/JS conformance, general Internet navigation and native Windows GUI remain pending.
 
@@ -180,17 +180,19 @@ Installers are unsigned laboratory artifacts. Automatic updates require the
 The verified compiler is Blood v0.0.28. The lock pins the first-party pure-Blood HTTP/TLS and Brotli packages to the v0.0.28 source commit and BLAKE3 hashes; the Linux preview links the system X11 client library.
 
 ```sh
+git submodule update --init --recursive
+mkdir -p build
 blood pkg fetch # first checkout: retrieve dependencies already fixed in package.lock
 blood pkg fetch --frozen # verify existing cache and provenance
 blood check --offline
 blood test --offline
 mkdir -p build
 blood build --offline app.headless.main -o build/hemato-headless
-BIN="$PWD/build/hemato-headless" python3 tests/integration.py
-build/hemato-headless --dump-dom examples/hello.html
+BIN="$PWD/build/hemato-headless" python3 vendor/bloodium/tests/integration.py
+build/hemato-headless --dump-dom vendor/bloodium/examples/hello.html
 # Experimental public static HTML only, no remote JS or credentials.
 build/hemato-headless --dump-text https://example.com/
-build/hemato-headless --no-js --screenshot /tmp/hemato.png examples/hello.html
+build/hemato-headless --no-js --screenshot /tmp/hemato.png vendor/bloodium/examples/hello.html
 ```
 
 Always rebuild from source before testing: the initial repository included a historical executable. Python is only a fixture/test harness, not part of the browser implementation.
@@ -199,17 +201,17 @@ Always rebuild from source before testing: the initial repository included a his
 
 | Path | Role |
 | --- | --- |
-| `bloodium/` | Reusable engine facade, pure already-acquired HTML rendering API |
-| `engine/` | URL, DOM, HTML, CSS, JS subset, layout and paint |
-| `gfx/raster/` | Software RGBA raster and PNG encoding |
-| `net/http/` | Strict experimental loopback HTTP/1.1 client, separate from rendering |
-| `net/web/` | Bounded public HTTPS acquisition, static HTML only |
-| `app/headless/` | CLI and host resource acquisition/output |
-| `app/network/` | Bounded worker for explicitly registered loopback HTTP acquisition |
+| `vendor/bloodium/bloodium/` | Reusable engine facade, pure already-acquired HTML rendering API |
+| `vendor/bloodium/engine/` | URL, DOM, HTML, CSS, JS subset, layout and paint |
+| `vendor/bloodium/gfx/raster/` | Software RGBA raster and PNG encoding |
+| `vendor/bloodium/net/http/` | Strict experimental loopback HTTP/1.1 client, separate from rendering |
+| `vendor/bloodium/net/web/` | Bounded public HTTPS acquisition, static HTML only |
+| `vendor/bloodium/app/headless/` | CLI and host resource acquisition/output |
+| `vendor/bloodium/app/network/` | Bounded worker for explicitly registered loopback HTTP acquisition |
 | `app/browser/` | Trusted X11/XWayland local navigation (Blood implementation; no HTML parser in the shell) |
-| `core/ipc/`, `app/broker/`, `app/renderer/` | Experimental one-shot subprocess protocol, trusted laboratory only |
+| `vendor/bloodium/core/ipc/`, `vendor/bloodium/app/broker/`, `vendor/bloodium/app/renderer/` | Experimental one-shot subprocess protocol, trusted laboratory only |
 
-See the canonical [technical specification v2](docs/SPECIFICATION_V2.md) ([PDF](docs/Bloodium_HematoBrowser_Technical_Specification_v2.pdf)), [architecture](docs/BLOODIUM.md), and [current status](docs/STATUS.md). The [original specification v1](Blood_Browser_Especificacao_Tecnica_v1.pdf) is retained as historical context. All development and canonical technical documentation use English.
+See [repository architecture](docs/REPOSITORY_SPLIT.md), [technical specification v2 (historical monorepo)](docs/SPECIFICATION_V2.md) ([PDF](docs/Bloodium_HematoBrowser_Technical_Specification_v2.pdf)), [architecture](docs/BLOODIUM.md), and [current status](docs/STATUS.md). The [original specification v1](Blood_Browser_Especificacao_Tecnica_v1.pdf) is retained as historical context. All development and canonical technical documentation use English.
 
 ## Experimental process boundary
 
@@ -226,7 +228,7 @@ blood build --offline --release app.renderer.main -o build/hemato-renderer
 blood build --offline --release app.broker.main -o build/hemato-broker
 blood build --offline --release app.browser.main -o build/hemato-browser
 blood build --offline --release app.session_renderer.main -o build/hemato-session-renderer
-build/hemato-browser --trusted-session-ui "$PWD/build/hemato-session-renderer" --script < examples/interactive.html
+build/hemato-browser --trusted-session-ui "$PWD/build/hemato-session-renderer" --script < vendor/bloodium/examples/interactive.html
 ```
 
 Use Home/Demo, Back/Forward/Reload or type about:home / about:demo and press Enter. On Demo, click the button and use the mouse wheel; the count persists until reload or navigation. At the end of the demo use the internal Home link or try the blocked external link. Only these two addresses are allowed. The supplied fixture becomes about:demo; no arbitrary file or web access is enabled. The one-shot navigation mode --trusted-local-ui and direct preview --trusted-local-rgba remain available. The session mode accepts trusted fixtures up to 4,072 bytes; scripts require --script. See [session protocol](docs/SESSION_PROTOCOL.md). Only use trusted fixtures. The shared broker validates type, dimensions, size and request correlation before delivering pixels. The shell receives no HTML or renderer pointers. See [desktop preview](docs/DESKTOP_PREVIEW.md) for limits and tests.

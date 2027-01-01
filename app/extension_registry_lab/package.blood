@@ -1,6 +1,0 @@
-Package {
-    name: "app.extension_registry_lab"
-    version: "0.1.0"
-    deps: [Dep { name: "extensions.registry" }, Dep { name: "extensions.content_lab" }, Dep { name: "engine.js" }, Dep { name: "engine.html" }, Dep { name: "bloodium.sandbox", allow_ffi: true }]
-    caps: [.Stdio]
-}

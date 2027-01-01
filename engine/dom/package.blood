@@ -1,4 +1,0 @@
-Package {
-    name: "engine.dom"
-    version: "0.1.0"
-}

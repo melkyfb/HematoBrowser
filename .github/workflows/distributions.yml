@@ -20,6 +20,9 @@ jobs:
       BLOOD_JOBS: '2'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          submodules: recursive
+          persist-credentials: false
       - name: Install native build and GUI-test dependencies
         run: sudo apt-get update && sudo apt-get install -y clang lld libx11-dev xvfb xauth x11-utils rpm cpio desktop-file-utils binutils
       - name: Download and verify pinned Blood toolchain
@@ -35,6 +38,8 @@ jobs:
           test -s "$RUNNER_TEMP/blood/std-store/sysroot.k2"
           echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
           echo "BLOOD_STD_STORE=$RUNNER_TEMP/blood/std-store" >> "$GITHUB_ENV"
+      - name: Verify pinned Bloodium checkout
+        run: python -B tests/submodule_layout_test.py
       - name: Fetch and verify pinned Blood packages
         shell: bash
         run: |
@@ -70,6 +75,9 @@ jobs:
       BLOOD_JOBS: '2'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          submodules: recursive
+          persist-credentials: false
       - name: Download and verify pinned Blood toolchain
         shell: pwsh
         run: |
@@ -81,6 +89,8 @@ jobs:
           if (-not (Test-Path "$toolchain/bin/blood.exe") -or -not (Test-Path "$toolchain/share/blood/std-store/sysroot.k2")) { throw 'Invalid Blood toolchain layout' }
           "$toolchain/bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           "BLOOD_STD_STORE=$toolchain/share/blood/std-store" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Verify pinned Bloodium checkout
+        run: python -B tests/submodule_layout_test.py
       - name: Fetch and verify pinned Blood packages
         shell: bash
         run: |
@@ -140,4 +150,4 @@ jobs:
             sha256sum -c "$file.sha256"
             assets+=("$file" "$file.sha256")
           done
-          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "Bloodium $GITHUB_REF_NAME (laboratory)" --notes 'Pre-alpha trusted-fixture laboratory. Linux: experimental X11/XWayland GUI and DEB/RPM/portable BIN installers. Windows: headless CLI only, no GUI or renderer sandbox; EXE contains the same MSI offered separately. Both native build and installer integration jobs passed. Packages are unsigned; SHA-256 is not authentication. Do not use for personal or untrusted browsing.' "${assets[@]}"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "HematoBrowser $GITHUB_REF_NAME (laboratory)" --notes 'Pre-alpha trusted-fixture laboratory. Linux: experimental X11/XWayland GUI and DEB/RPM/portable BIN installers. Windows: headless CLI only, no GUI or renderer sandbox; EXE contains the same MSI offered separately. Both native build and installer integration jobs passed. Packages are unsigned; SHA-256 is not authentication. Do not use for personal or untrusted browsing.' "${assets[@]}"

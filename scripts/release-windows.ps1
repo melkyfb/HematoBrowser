@@ -10,6 +10,8 @@ New-Item -ItemType Directory -Force -Path $bundle | Out-Null
 if (-not $env:BLOOD_JOBS) { $env:BLOOD_JOBS='2' }
 if (-not $env:BLOOD_DB) { $env:BLOOD_DB=Join-Path $work 'db' }
 try {
+    & python -B tests/submodule_layout_test.py
+    if ($LASTEXITCODE -ne 0) { throw 'Bloodium submodule verification failed' }
     $version = & blood --version
     if ($LASTEXITCODE -ne 0 -or $version -notmatch 'blood 0\.0\.28 ') { throw "Unexpected Blood compiler: $version" }
     # Windows is headless only. Do not compile or distribute the Linux X11 or
@@ -18,14 +20,19 @@ try {
     & blood build --offline --release app.headless.main -o $exe
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $exe)) { throw 'Native Windows build failed' }
     $env:BIN=$exe
-    & python tests/integration.py
+    & python vendor/bloodium/tests/integration.py
     if ($LASTEXITCODE -ne 0) { throw 'Windows headless integration failed' }
-    Copy-Item examples (Join-Path $bundle 'examples') -Recurse
+    Copy-Item vendor/bloodium/examples (Join-Path $bundle 'examples') -Recurse
     Copy-Item docs/RELEASES.md (Join-Path $bundle 'RELEASES.md')
-    Copy-Item docs/licenses (Join-Path $bundle 'licenses') -Recurse
+    Copy-Item vendor/bloodium/docs/licenses (Join-Path $bundle 'licenses') -Recurse
     $sha = & git rev-parse HEAD
     if ($LASTEXITCODE -ne 0) { throw 'Could not resolve source revision' }
     Set-Content -Path (Join-Path $bundle 'SOURCE_COMMIT') -Value $sha -Encoding ascii
+    $engineSha = & git -C vendor/bloodium rev-parse HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'Could not resolve Bloodium revision' }
+    $gitlink = (& git ls-tree HEAD vendor/bloodium) -split '\s+'
+    if ($LASTEXITCODE -ne 0 -or $gitlink[2] -ne $engineSha) { throw 'Bloodium checkout does not match pinned commit' }
+    Set-Content -Path (Join-Path $bundle 'SOURCE_BLOODIUM_COMMIT') -Value $engineSha -Encoding ascii
     $name='hemato-browser-windows-x86_64-headless.zip'
     $archive=Join-Path $out $name
     Compress-Archive -Path $bundle -DestinationPath $archive -Force

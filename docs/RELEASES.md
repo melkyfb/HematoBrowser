@@ -157,3 +157,7 @@ match the current checkout. All installers retain this provenance and
 add `INSTALLER_VERSION`. The MSI version maps SemVer to a numeric build
 of `PATCH * 1000 + N` for alpha.N (N <= 998), or `PATCH * 1000 + 999` for
 stable; out-of-range versions are rejected rather than wrapped.
+
+## Independent engine provenance
+
+New distributions after the repository split record both `SOURCE_COMMIT` (HematoBrowser) and `SOURCE_BLOODIUM_COMMIT` (the exact gitlink revision). The CI checkout initializes the pinned submodule and validates its layout and package list before building. Prior tags and distributions are unchanged.

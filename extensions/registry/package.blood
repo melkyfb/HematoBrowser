@@ -1,5 +1,0 @@
-Package {
-    name: "extensions.registry"
-    version: "0.1.0"
-    deps: [Dep { name: "extensions.manifest" }, Dep { name: "engine.url" }]
-}

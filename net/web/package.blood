@@ -1,6 +1,0 @@
-Package {
-    name: "net.web"
-    version: "0.1.0"
-    deps: [Dep{name:"bloodium.ipc"},Dep{name:"engine.html"},Dep{name:"engine.dom"},Dep{name:"engine.css"},Dep { name: "engine.url" }, Dep { name:"tls", source:.Blood, caps:[.Fs] }, Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }]
-    caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
-}

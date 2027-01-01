@@ -31,7 +31,7 @@ printf x >> "$work/corrupt.bin"
 if "$work/corrupt.bin" --install-dir "$work/corrupt"; then echo 'Accepted altered installer'; exit 1; fi
 test ! -e "$work/corrupt"
 for path in "$work/deb/opt/hemato-browser" "$work/rpm/opt/hemato-browser" "$target"; do
-    for file in SOURCE_COMMIT RELEASES.md licenses/Liberation-OFL-1.1.txt bin/hemato-browser bin/hemato-headless bin/hemato-session-renderer bin/hemato-network; do
+    for file in SOURCE_COMMIT SOURCE_BLOODIUM_COMMIT RELEASES.md licenses/Liberation-OFL-1.1.txt bin/hemato-browser bin/hemato-headless bin/hemato-session-renderer bin/hemato-network; do
         cmp "$bundle/$file" "$path/$file"
     done
     "$path/bin/hemato-headless" --dump-dom "$path/examples/hello.html" > "$work/dom"

@@ -1,6 +1,0 @@
-Package {
-    name: "app.session_renderer"
-    version: "0.1.0"
-    deps: [Dep{name:"engine.paint"},Dep{name:"gfx.raster"},Dep{name:"engine.css"},Dep { name: "bloodium" }, Dep { name: "bloodium.ipc" }, Dep { name: "bloodium.sandbox", allow_ffi: true }]
-    caps: [.Stdio]
-}

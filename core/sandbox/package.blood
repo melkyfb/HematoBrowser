@@ -1,6 +1,0 @@
-Package {
-    name: "bloodium.sandbox"
-    version: "0.1.0"
-    deps: []
-    ffi: Ffi { symbols: ["malloc", "free", "memcpy", "prctl", "syscall", "close_range", "getrlimit", "setrlimit"] }
-}

@@ -1,7 +1,7 @@
 # Development rules
 
 - English is the canonical language for source identifiers, documentation, comments, diagnostics, commits, issues, and pull requests. Preserve user-provided/localized data and standard test fixtures in their original languages.
-- HematoBrowser and Bloodium live in one monorepo. The reusable `bloodium` package and its engines must not depend on app entry points, native windows, direct file I/O, or network services. The app/broker acquires resources and mediates capabilities.
+- HematoBrowser embeds independently versioned Bloodium via the pinned vendor/bloodium Git submodule. Engine changes belong in https://github.com/melkyfb/Bloodium and are consumed by reviewed pin updates. The reusable `bloodium` package and its engines must not depend on app entry points, native windows, direct file I/O, or network services. The app/broker acquires resources and mediates capabilities.
 - Product implementation is Blood. Platform calls through Blood's direct FFI and OS services are permitted; no Chromium/WebKit/V8, Electron, or C/C++/Rust product shim as a workaround. Test tooling and fixture languages are not distributed implementation. Audit transitive dependencies and binary imports before claiming the gate passes.
 - Current code is a laboratory subset; never enable hostile browsing or real account/password use before the security gates in the specification. No `--no-sandbox` workaround. Do not claim full JavaScript, Wasm or HTTPS support without evidence.
 - Prefer tests against standards (WPT, Test262, Wasm spec tests). Run unit, integration and source rebuild checks; do not rely on the tracked historical executable.
