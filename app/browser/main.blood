@@ -181,20 +181,37 @@ fn label(d: u64, win: u64, gc: u64, x: i32, y: i32, value: str, color: u64) need
     let _ = X11.text(d, win, gc, x, y, bytes, bytes.len().to_i32())
 }
 
-fn chrome(d: u64, win: u64, gc: u64, entry: str, editing: bool, status: str, nav: Navigation) needs { X11 } {
+const ADDRESS_TEXT_X:u64=202u64
+const ADDRESS_CELL:u64=6u64
+
+fn address_capacity(address_end:u64)->u64 {
+    std.num.max(1u64,(address_end-204u64)/ADDRESS_CELL)
+}
+
+fn draw_address(d:u64,win:u64,gc:u64,editor:AddressEditor,address_end:u64,dark:bool) needs {X11} {
+    let shown=address_view(editor,address_capacity(address_end))
+    if editor.active && shown.selection_end>shown.selection_start {
+        rect(d,win,gc,(ADDRESS_TEXT_X+shown.selection_start*ADDRESS_CELL).to_i32(),13i32,((shown.selection_end-shown.selection_start)*ADDRESS_CELL).to_u32(),16u32,if dark {0x355a77u64} else {0xbfdcf0u64})
+    }
+    label(d,win,gc,ADDRESS_TEXT_X.to_i32(),26i32,shown.text,if dark {0xe6edf6u64} else {0x17243bu64})
+    if editor.active {
+        rect(d,win,gc,(ADDRESS_TEXT_X+shown.caret*ADDRESS_CELL).to_i32(),13i32,1u32,16u32,if dark {0x65c4efu64} else {0x29758au64})
+    }
+}
+
+fn chrome(d: u64, win: u64, gc: u64, editor: AddressEditor, status: str, nav: Navigation) needs { X11 } {
     rect(d, win, gc, 0i32, 0i32, WIDTH, CHROME_HEIGHT, 0x152033u64)
     rect(d, win, gc, 6i32, 6i32, 50u32, 32u32, 0x293c52u64)
     rect(d, win, gc, 62i32, 6i32, 50u32, 32u32, 0x293c52u64)
     rect(d, win, gc, 118i32, 6i32, 64u32, 32u32, 0x293c52u64)
-    rect(d, win, gc, 190i32, 6i32, 470u32, 32u32, if editing { 0xffffffu64 } else { 0xe4eaf2u64 })
+    rect(d, win, gc, 190i32, 6i32, 470u32, 32u32, if editor.active { 0xffffffu64 } else { 0xe4eaf2u64 })
     rect(d, win, gc, 668i32, 6i32, 60u32, 32u32, 0x293c52u64)
     rect(d, win, gc, 734i32, 6i32, 60u32, 32u32, 0x29667fu64)
     label(d, win, gc, 17i32, 26i32, "Back", if nav.cursor > 0u64 { 0xffffffu64 } else { 0x8fa2b5u64 })
     label(d, win, gc, 65i32, 26i32, "Forward", if nav.cursor + 1u64 < nav.history.len() { 0xffffffu64 } else { 0x8fa2b5u64 })
     label(d, win, gc, 128i32, 26i32, "Reload", 0xffffffu64)
-    let visible=if entry.len()>32u64 {if editing {entry[entry.len()-32u64..entry.len()].clone()} else {"${entry[0u64..29u64]}..."}} else {entry.clone()}
-    label(d, win, gc, 202i32, 26i32, if editing {"${visible}|"} else {visible}, 0x17243bu64)
-    if status.len() > 0u64 { label(d, win, gc, 414i32, 26i32, status, 0x9c2837u64) }
+    draw_address(d,win,gc,editor,660u64,false)
+    if !editor.active && status.len() > 0u64 { label(d, win, gc, 414i32, 26i32, status, 0x9c2837u64) }
     label(d, win, gc, 680i32, 26i32, "Home", 0xffffffu64)
     label(d, win, gc, 746i32, 26i32, "Demo", 0xffffffu64)
 }
@@ -228,14 +245,14 @@ fn tab_label(page:Page,capacity:u64)->str {
 
 /// Public chrome uses a separate status strip. The verified viewport remains
 /// 800x600 until the renderer protocol supports negotiated dimensions.
-fn public_chrome(d:u64,win:u64,gc:u64,width:u32,entry:str,editing:bool,status:str,nav:Navigation,tabs:Vec<BrowserTab>,active:u64) needs {X11} {
+fn public_chrome(d:u64,win:u64,gc:u64,width:u32,editor:AddressEditor,status:str,nav:Navigation,tabs:Vec<BrowserTab>,active:u64) needs {X11} {
     let logical=std.num.max(width,360u32)
     let address_end=logical-140u32
     rect(d,win,gc,0i32,0i32,width,PUBLIC_CHROME_HEIGHT,0x131a24u64)
     rect(d,win,gc,6i32,6i32,50u32,32u32,0x202b38u64)
     rect(d,win,gc,62i32,6i32,50u32,32u32,0x202b38u64)
     rect(d,win,gc,118i32,6i32,64u32,32u32,0x202b38u64)
-    rect(d,win,gc,190i32,6i32,address_end-190u32,32u32,if editing {0x355a77u64} else {0x33404fu64})
+    rect(d,win,gc,190i32,6i32,address_end-190u32,32u32,if editor.active {0x355a77u64} else {0x33404fu64})
     rect(d,win,gc,192i32,8i32,address_end-194u32,28u32,0x0d1219u64)
     let back=if nav.cursor>0u64 {0xe6edf6u64} else {0x718198u64}
     let forward=if nav.cursor+1u64<nav.history.len() {0xe6edf6u64} else {0x718198u64}
@@ -248,12 +265,7 @@ fn public_chrome(d:u64,win:u64,gc:u64,width:u32,entry:str,editing:bool,status:st
     let _=X11.line(d,win,gc,94i32,22i32,87i32,15i32)
     let _=X11.line(d,win,gc,94i32,22i32,87i32,29i32)
     label(d,win,gc,131i32,26i32,"Reload",0xe6edf6u64)
-    let capacity=std.num.max(1u64,(address_end.to_u64()-204u64)/6u64)
-    let visible=if entry.len()>capacity {
-        if editing {entry[entry.len()-capacity..entry.len()].clone()} else {entry[0u64..capacity].clone()}
-    } else {entry.clone()}
-    label(d,win,gc,202i32,26i32,visible,0xe6edf6u64)
-    if editing {rect(d,win,gc,(202u64+visible.len()*6u64).to_i32(),13i32,1u32,16u32,0x65c4efu64)}
+    draw_address(d,win,gc,editor,address_end.to_u64(),true)
     rect(d,win,gc,(logical-132u32).to_i32(),6i32,60u32,32u32,0x202b38u64)
     rect(d,win,gc,(logical-66u32).to_i32(),6i32,60u32,32u32,0x202b38u64)
     label(d,win,gc,(logical-120u32).to_i32(),26i32,"Home",0xe6edf6u64)
@@ -281,7 +293,7 @@ fn public_chrome(d:u64,win:u64,gc:u64,width:u32,entry:str,editing:bool,status:st
     rect(d,win,gc,0i32,107i32,width,1u32,0x354353u64)
 }
 
-fn redraw(d: u64, win: u64, gc: u64, surface:RasterSurface, interactive: bool, public:bool, width:u32,height:u32, nav: Navigation, entry: str, editing: bool, status: str,tabs:Vec<BrowserTab>,active:u64) needs { X11 } {
+fn redraw(d: u64, win: u64, gc: u64, surface:RasterSurface, interactive: bool, public:bool, width:u32,height:u32, nav: Navigation, editor: AddressEditor, status: str,tabs:Vec<BrowserTab>,active:u64) needs { X11 } {
     let top=if public {PUBLIC_CHROME_HEIGHT} else if interactive {CHROME_HEIGHT} else {0u32}
     if height>top {
         let visible_w=std.num.min(surface.width,width)
@@ -296,8 +308,8 @@ fn redraw(d: u64, win: u64, gc: u64, surface:RasterSurface, interactive: bool, p
         }
         let _=X11.copy_area(d,surface.backing,win,gc,0i32,0i32,visible_w,visible_h,0i32,top.to_i32())
     }
-    if public {public_chrome(d,win,gc,width,entry,editing,status,nav,tabs,active)}
-    else if interactive { chrome(d, win, gc, entry, editing, status, nav) }
+    if public {public_chrome(d,win,gc,width,editor,status,nav,tabs,active)}
+    else if interactive { chrome(d, win, gc, editor, status, nav) }
     let _ = X11.flush(d)
 }
 
@@ -390,8 +402,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
     // message_type and data.l[0] occupy longs 5 and 7.
     let event = Vec.filled(24u64, 0u64)
     let nav = initial_navigation()
-    let entry = address(Page.Home)
-    let editing = false
+    let editor = address_editor(address(Page.Home))
     let status = ""
     let request_id = 1u32
     let scroll = 0u16
@@ -420,7 +431,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                         scroll=frame.scroll;max_scroll=frame.max_scroll
                     } else {close_live(mut live);status="Viewport allocation failed"}
                 } else {status="Reload to restore renderer"}
-                redraw(d,win,gc,surface,interactive,public,width,height,nav,entry,editing,status,tabs,active)
+                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active)
             }
         }
         // XPending services local input and expose events before polling a
@@ -464,9 +475,8 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                     } else {status="HTTPS failed"}
                 }
             }
-            entry=address(current_page(nav))
-            editing=false
-            redraw(d,win,gc,surface,interactive,public,width,height,nav,entry,editing,status,tabs,active)
+            editor=address_editor(address(current_page(nav)))
+            redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active)
             continue
         }
         // Drain native input before painting another step. Several queued
@@ -480,7 +490,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
             } else if budget==0u64 {
                 scroll_steps=0u64
                 status="Reload to restore renderer"
-                redraw(d,win,gc,surface,interactive,public,width,height,nav,entry,editing,status,tabs,active)
+                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active)
             } else {
                 // Preserve the existing per-document message cap. As it
                 // approaches, skip intermediate animation rather than consume
@@ -500,7 +510,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                         status=""
                     } else {close_live(mut live);status="Viewport allocation failed";scroll_steps=0u64}
                 } else {status="Reload to restore renderer";scroll_steps=0u64}
-                redraw(d,win,gc,surface,interactive,public,width,height,nav,entry,editing,status,tabs,active)
+                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active)
                 continue
             }
         }
@@ -515,11 +525,11 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                 width=next_w
                 height=next_h
                 resize_needed=true
-                redraw(d,win,gc,surface,interactive,public,width,height,nav,entry,editing,status,tabs,active)
+                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active)
             }
         }
         if kind == 12u64 {
-            redraw(d, win, gc, surface, interactive,public,width,height, nav, entry, editing, status,tabs,active)
+            redraw(d, win, gc, surface, interactive,public,width,height, nav, editor, status,tabs,active)
         }
         if kind == 33u64 && event[4] == win && event[5] == wm_protocols && (event[6] & 0xffffffffu64) == 32u64 && event[7] == wm_delete {
             let _ = X11.destroy(d, win)
@@ -548,11 +558,9 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                 cancel_pending(mut pending)
                 status = ""
                 if x >= 190u64 && x < address_end {
-                    editing = true
-                    entry = ""
+                    address_click(mut editor,if x<ADDRESS_TEXT_X {0u64} else {(x-ADDRESS_TEXT_X+3u64)/ADDRESS_CELL},address_capacity(address_end))
                 } else {
-                    editing = false
-                    entry = address(current_page(nav))
+                    editor=address_editor(address(current_page(nav)))
                     if x < 58u64 { action = .Some(Action.Back) }
                     else if x < 115u64 { action = .Some(Action.Forward) }
                     else if x < 185u64 { action = .Some(Action.Reload) }
@@ -561,8 +569,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                 }
                 }
             } else {
-                editing = false
-                entry = address(current_page(nav))
+                editor=address_editor(address(current_page(nav)))
                 if session_mode && x<width.to_u64() && y<height.to_u64() && x < surface.width.to_u64() && y < top.to_u64() + surface.height.to_u64() {
                     if send_page_event(mut live, 2u8, x.to_u16(), (y - top.to_u64()).to_u16()) is .Some(frame) {
                         if !update_surface(d,visual,gc,mut surface,frame.width,frame.height,frame.pixels) {close_live(mut live);status="Viewport allocation failed";continue}
@@ -595,7 +602,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
             }
             continue
         }
-        if kind == 2u64 && (editing || pending.is_some() || public) {
+        if kind == 2u64 {
             let buf = Vec.filled(16u64, 0u8)
             let keysym = 0u64
             let n = X11.lookup(mut event.items.slice_mut(0u64, 24u64), mut buf.items.slice_mut(0u64, 16u64), 16i32, mut keysym, 0u64)
@@ -604,10 +611,10 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
             else if public && (modifiers&4u64)!=0u64 && (keysym==119u64 || keysym==87u64) {tab_action=.Some(TabAction.Close)}
             else if public && (modifiers&4u64)!=0u64 && (keysym==0xff09u64 || keysym==0xfe20u64) {
                 tab_action=.Some(if (modifiers&1u64)!=0u64 {TabAction.Prev} else {TabAction.Next})
-            } else if public && (modifiers&4u64)!=0u64 && (keysym==108u64 || keysym==76u64) {
+            } else if (modifiers&4u64)!=0u64 && (keysym==108u64 || keysym==76u64) {
                 cancel_pending(mut pending)
-                editing=true
-                entry=""
+                if !editor.active {editor=address_editor(address(current_page(nav)))}
+                begin_address_edit(mut editor)
                 status=""
             } else if public && (modifiers&4u64)!=0u64 && (keysym==114u64 || keysym==82u64) {action=.Some(Action.Reload)}
             else if public && (modifiers&8u64)!=0u64 && keysym==0xff51u64 {action=.Some(Action.Back)}
@@ -615,20 +622,25 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
             else if keysym == 0xff1bu64 && pending.is_some() {
                 cancel_pending(mut pending)
                 status="Cancelled"
-                editing=false
-                entry=address(current_page(nav))
-            } else if !editing {}
+                editor=address_editor(address(current_page(nav)))
+            } else if !editor.active {}
             else if keysym == 0xff0du64 {
-                editing = false
-                if resolve_web_address(entry,network.len()>0u64) is .Some(page) { action = .Some(Action.Navigate(page)) }
-                else { status = "Invalid address"; entry = address(current_page(nav)) }
-            } else if keysym == 0xff1bu64 {
-                editing = false
-                entry = address(current_page(nav))
-            } else if keysym == 0xff08u64 {
-                if entry.len() > 0u64 { entry = entry[0u64..entry.len()-1u64].clone() }
-            } else if n == 1i32 && buf[0] >= 32u8 && buf[0] <= 126u8 && entry.len() < (if network.len()>0u64 {2048u64} else {32u64}) {
-                if (try std.text.from_utf8_slice(buf[0u64..1u64])) is .Ok(ch) { entry.push(ch) }
+                if resolve_web_address(editor.text,network.len()>0u64) is .Some(page) {action=.Some(Action.Navigate(page))}
+                else {status="Invalid address";editor=address_editor(address(current_page(nav)))}
+            } else if keysym==0xff1bu64 {
+                editor=address_editor(address(current_page(nav)))
+            } else if (modifiers&4u64)!=0u64 && (keysym==97u64 || keysym==65u64) {
+                address_select_all(mut editor)
+            } else if keysym==0xff51u64 || keysym==0xff53u64 {
+                address_arrow(mut editor,keysym==0xff51u64,(modifiers&1u64)!=0u64)
+            } else if keysym==0xff50u64 || keysym==0xff57u64 {
+                address_move(mut editor,if keysym==0xff50u64 {0u64} else {editor.text.len()},(modifiers&1u64)!=0u64)
+            } else if keysym==0xff08u64 || keysym==0xffffu64 {
+                address_delete(mut editor,keysym==0xff08u64)
+            } else if (modifiers&12u64)==0u64 && n==1i32 && buf[0]>=32u8 && buf[0]<=126u8 {
+                if (try std.text.from_utf8_slice(buf[0u64..1u64])) is .Ok(ch) {
+                    address_replace(mut editor,ch,if public {2048u64} else {32u64})
+                }
             }
         }
         if tab_action is .Some(change) {
@@ -675,8 +687,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                     nav=Navigation{history:tab.nav.history.clone(),cursor:tab.nav.cursor}
                     current_pixels=tab.pixels.clone()
                     scroll=tab.scroll;max_scroll=tab.max_scroll
-                    entry=address(current_page(nav))
-                    editing=false
+                    editor=address_editor(address(current_page(nav)))
                     status="Restoring tab"
                     action=.Some(Action.Reload)
                 } else {status="Viewport allocation failed"}
@@ -723,10 +734,9 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                     }
                 }
             }
-            entry = address(current_page(nav))
-            editing = false
+            editor=address_editor(address(current_page(nav)))
         }
-        if kind == 2u64 || kind == 4u64 { redraw(d, win, gc, surface, interactive,public,width,height, nav, entry, editing, status,tabs,active) }
+        if kind == 2u64 || kind == 4u64 { redraw(d, win, gc, surface, interactive,public,width,height, nav, editor, status,tabs,active) }
 
     }
     if move pending is .Some(old) {

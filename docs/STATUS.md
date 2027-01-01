@@ -562,3 +562,10 @@ rows and confirms old pixels remain visible and the child is reaped.
 Only renderer-to-broker bytes are saved; X11 still receives complete
 validated raster uploads, and a small additional bounded broker base
 is retained. Savings are not a measured end-to-end FPS guarantee.
+
+
+## Native address editor
+
+The browser host now owns a bounded single-line address editor, independently of Bloodium. Ctrl+L retains and selects the committed URL (or the in-progress draft), a repeat click places the caret, Home/End and Left/Right move it, Shift extends the selection, Ctrl+A selects all, and Delete/Backspace operate at the caret or on the selection. Enter still invokes the existing local/HTTPS allowlist, and Escape and tab changes restore committed navigation state. Long addresses keep the caret inside the field, including after window resize. Existing input limits (32 local / 2048 public typed ASCII bytes), remote-script disablement and acquisition policy are unchanged; clipboard/paste, IME/Unicode editing, drag selection and accessibility APIs remain pending.
+
+The X11 integration fixture sends native keyboard/mouse events only to its own window and checks the exact worker request, verified rendered page, rejected HTTP navigation, selection pixels and narrow-window caret. It also captures the actual selected address chrome through the X11 pixel API when `ADDRESS_SCREENSHOT` is set. No user desktop or live network is required.
