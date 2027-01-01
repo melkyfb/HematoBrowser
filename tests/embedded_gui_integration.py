@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+"""Exercise HematoBrowser as a real X11 BEF host, without a network worker."""
+import ctypes as C
+import os
+from pathlib import Path
+import re
+import struct
+import subprocess
+import tempfile
+import time
+import zlib
+
+BROWSER = Path(os.environ["BROWSER"]).resolve()
+RENDERER = Path(os.environ["SESSION_RENDERER"]).resolve()
+TITLE = "HematoBrowser - BEF trusted local"
+FIXTURE = b"""
+<style>
+html,body{margin:0;background:#112233}
+a{display:block;width:160px;height:40px;background:#224466;color:#fff}
+#top{height:220px;background:#123456}
+#bottom{height:900px;background:#456789}
+@media(max-width:400px){#top{background:#257733}}
+</style>
+<a href="https://example.invalid/">External link</a>
+<a href="about:demo">Local intent</a>
+<div id="top">Static fixture</div><div id="bottom">Scrolled fixture</div>
+<script>document.getElementById("top").style.backgroundColor="#ff0000";</script>
+"""
+
+def windows():
+    return set(re.findall(r'(0x[0-9a-f]+) "' + re.escape(TITLE),
+                          subprocess.check_output(["xwininfo", "-root", "-tree"], text=True)))
+
+def launch(renderer, fixture=FIXTURE):
+    before = windows()
+    p = subprocess.Popen([str(BROWSER), "--embedded-local-ui", str(renderer)],
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    p.stdin.write(fixture)
+    p.stdin.close()
+    try:
+        until(p, lambda: len(windows()-before)==1, "embedded window did not open")
+        return p, int((windows()-before).pop(),16)
+    except BaseException:
+        if p.poll() is None:p.terminate()
+        p.wait(timeout=5)
+        raise
+
+def until(p, predicate, description, seconds=7):
+    deadline=time.monotonic()+seconds
+    while time.monotonic()<deadline:
+        if p.poll() is not None:
+            raise AssertionError((description,p.returncode,p.stderr.read()))
+        if predicate():return
+        time.sleep(.025)
+    raise AssertionError(description)
+
+def child_ids(p):
+    return [int(i) for i in Path(f"/proc/{p.pid}/task/{p.pid}/children").read_text().split()]
+
+x=C.CDLL("libX11.so.6")
+x.XOpenDisplay.restype=C.c_void_p
+d=x.XOpenDisplay(None)
+assert d
+x.XGetImage.argtypes=[C.c_void_p,C.c_ulong,C.c_int,C.c_int,C.c_uint,C.c_uint,C.c_ulong,C.c_int]
+x.XGetImage.restype=C.c_void_p
+x.XGetPixel.argtypes=[C.c_void_p,C.c_int,C.c_int]
+x.XGetPixel.restype=C.c_ulong
+x.XDestroyImage.argtypes=[C.c_void_p]
+x.XSendEvent.argtypes=[C.c_void_p,C.c_ulong,C.c_int,C.c_long,C.c_void_p]
+x.XFlush.argtypes=[C.c_void_p]
+x.XResizeWindow.argtypes=[C.c_void_p,C.c_ulong,C.c_uint,C.c_uint]
+x.XInternAtom.argtypes=[C.c_void_p,C.c_char_p,C.c_int]
+x.XInternAtom.restype=C.c_ulong
+x.XCloseDisplay.argtypes=[C.c_void_p]
+x.XFetchName.argtypes=[C.c_void_p,C.c_ulong,C.POINTER(C.c_void_p)]
+x.XFree.argtypes=[C.c_void_p]
+
+def pixel(w,px,py):
+    img=x.XGetImage(d,w,px,py,1,1,0xffffffff,2)
+    assert img
+    result=x.XGetPixel(img,0,0)
+    x.XDestroyImage(img)
+    return result
+
+def click(w,px,py,button=1):
+    e=bytearray(192)
+    struct.pack_into("<i",e,0,4)
+    struct.pack_into("<Q",e,24,d)
+    struct.pack_into("<Q",e,32,w)
+    struct.pack_into("<ii",e,64,px,py)
+    struct.pack_into("<Ii",e,84,button,1)
+    buf=(C.c_ubyte*192).from_buffer(e)
+    assert x.XSendEvent(d,w,0,4,C.byref(buf))
+    x.XFlush(d)
+
+def window_title(w):
+    value=C.c_void_p()
+    assert x.XFetchName(d,w,C.byref(value))
+    name=C.string_at(value).decode()
+    x.XFree(value)
+    return name
+
+def resize(w,width,height):
+    x.XResizeWindow(d,w,width,height)
+    x.XFlush(d)
+
+def close(p,w):
+    e=(C.c_ulong*24)()
+    e[0]=33;e[2]=1;e[3]=d;e[4]=w
+    e[5]=x.XInternAtom(d,b"WM_PROTOCOLS",0);e[6]=32
+    e[7]=x.XInternAtom(d,b"WM_DELETE_WINDOW",0)
+    assert x.XSendEvent(d,w,0,0,C.byref(e))
+    x.XFlush(d)
+    assert p.wait(timeout=5)==0
+
+def reap_assert(pid):
+    assert not Path(f"/proc/{pid}").exists(), f"renderer {pid} was not reaped"
+
+p,w=launch(RENDERER)
+try:
+    until(p,lambda: pixel(w,250,150)==0x123456,"static page pixels absent or remote script executed")
+    children=child_ids(p)
+    assert len(children)==1, children
+    pid=children[0]
+    print("ok - native BEF shows trusted static fixture, never executing script")
+
+    click(w,10,20)
+    until(p,lambda: "navigation blocked" in window_title(w),"external link not reported blocked")
+    assert child_ids(p)==[pid] and pixel(w,250,150)==0x123456
+    click(w,10,60)
+    # The next click is also an intent, never local-app navigation.
+    time.sleep(.1)
+    assert child_ids(p)==[pid] and "navigation blocked" in window_title(w)
+    assert pixel(w,250,150)==0x123456
+    print("ok - link intents cannot open URLs or replace the embedded document")
+
+    resize(w,320,240)
+    until(p,lambda: pixel(w,250,150)==0x257733,"resize did not reflow media query")
+    assert child_ids(p)==[pid]
+    print("ok - native resize dispatches a new validated BEF frame")
+
+    for _ in range(3):click(w,250,150,5)
+    until(p,lambda: pixel(w,250,150)==0x456789,"wheel did not scroll embedded frame")
+    for _ in range(3):click(w,250,150,4)
+    until(p,lambda: pixel(w,250,150)==0x257733,"reverse wheel did not restore pixels")
+    assert child_ids(p)==[pid]
+    print("ok - wheel events update the same embedded session and preserve exact offsets")
+
+    close(p,w)
+    reap_assert(pid)
+    print("ok - window-manager close consumes BEF session and reaps renderer")
+finally:
+    if p.poll() is None:p.terminate()
+    p.wait(timeout=5)
+
+with tempfile.TemporaryDirectory(prefix="bef-host-fault-") as tmp:
+    wrapper=Path(tmp)/"renderer"
+    wrapper.write_text("""#!/usr/bin/python3
+import sys,struct
+H=struct.Struct('<4sBBBBIIHHI')
+magic,v,kind,flags,reserved,seq,epoch,x,y,n=H.unpack(sys.stdin.buffer.read(H.size))
+sys.stdin.buffer.read(n)
+sys.stdout.buffer.write(H.pack(b'BLS1',1,4,0,0,seq,epoch,0,0,800*600*4))
+sys.stdout.buffer.write(bytes.fromhex('224466ff')*(800*600))
+sys.stdout.buffer.flush()
+magic,v,kind,flags,reserved,seq,epoch,x,y,n=H.unpack(sys.stdin.buffer.read(H.size))
+# Wrong epoch, no valid body: the broker must reject and retire this renderer.
+sys.stdout.buffer.write(H.pack(b'BLS1',1,4,0,0,seq,epoch+1,0,0,800*600*4))
+sys.stdout.buffer.flush()
+sys.stdin.buffer.read()
+""")
+    wrapper.chmod(0o700)
+    p,w=launch(wrapper)
+    try:
+        until(p,lambda: pixel(w,250,150)==0x224466,"fixture did not show")
+        children=child_ids(p)
+        assert len(children)==1
+        pid=children[0]
+        click(w,10,10)
+        until(p,lambda: "renderer lost" in window_title(w),"malformed renderer frame not rejected")
+        until(p,lambda: not Path(f"/proc/{pid}").exists(),"bad renderer not reaped")
+        assert pixel(w,250,150)==0x224466, "malformed frame replaced accepted pixels"
+        click(w,10,10)
+        time.sleep(.1)
+        assert child_ids(p)==[] and pixel(w,250,150)==0x224466
+        close(p,w)
+        print("ok - malformed/stale response retires child and keeps last accepted frame")
+    finally:
+        if p.poll() is None:p.terminate()
+        p.wait(timeout=5)
+
+before=windows()
+for args,body in [
+    (["--embedded-local-ui","relative-renderer"],FIXTURE),
+    (["--embedded-local-ui",str(RENDERER),"--script"],FIXTURE),
+    (["--embedded-local-ui","/not-a-real-bef-renderer"],FIXTURE),
+    (["--embedded-local-ui",str(RENDERER)],b"\xff"),
+    (["--embedded-local-ui",str(RENDERER)],b"x"*65537),
+]:
+    result=subprocess.run([str(BROWSER),*args],input=body,capture_output=True,timeout=10)
+    assert result.returncode!=0, args
+    assert windows()==before, "invalid invocation opened a window"
+print("ok - invalid paths, script flags, renderer startup, HTML bounds and UTF-8 fail closed")
+with tempfile.TemporaryDirectory(prefix="bef-host-no-display-") as tmp:
+    log=Path(tmp)/"pid"
+    wrapper=Path(tmp)/"renderer"
+    wrapper.write_text(f"""#!/usr/bin/python3
+import os
+from pathlib import Path
+Path({str(log)!r}).write_text(str(os.getpid()))
+os.execv({str(RENDERER)!r},[{str(RENDERER)!r}])
+""")
+    wrapper.chmod(0o700)
+    result=subprocess.run([str(BROWSER),"--embedded-local-ui",str(wrapper)],input=FIXTURE,
+                          capture_output=True,timeout=10,env={**os.environ,"DISPLAY":""})
+    assert result.returncode!=0 and log.exists(), (result.returncode,result.stderr)
+    reap_assert(int(log.read_text()))
+    assert windows()==before
+print("ok - unavailable X11 display consumes the loaded BEF session")
+if os.environ.get("BEF_SCREENSHOT"):
+    # Reproducible capture of the actual native preview, not a mock or
+    # another engine; no display other than this test window is read.
+    fixture=(Path(__file__).resolve().parents[1]/"examples/embedded-local.html").read_bytes()
+    p,w=launch(RENDERER,fixture)
+    try:
+        until(p,lambda: pixel(w,2,2)==0x101827,"packaged example not painted")
+        img=x.XGetImage(d,w,0,0,800,600,0xffffffff,2)
+        assert img
+        raw=bytearray()
+        for yy in range(600):
+            raw.append(0)
+            for xx in range(800):
+                rgb=x.XGetPixel(img,xx,yy)
+                raw.extend(((rgb>>16)&255,(rgb>>8)&255,rgb&255))
+        x.XDestroyImage(img)
+        def chunk(kind,data):
+            return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data)&0xffffffff)
+        Path(os.environ["BEF_SCREENSHOT"]).write_bytes(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",800,600,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(raw))+chunk(b"IEND",b""))
+        close(p,w)
+    finally:
+        if p.poll() is None:p.terminate()
+        p.wait(timeout=5)
+x.XCloseDisplay(d)

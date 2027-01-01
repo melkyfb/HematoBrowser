@@ -266,6 +266,22 @@ sandboxed renderer runs with scripts disabled. UTF-8 HTML is limited to 64 KiB; 
 
 Actual X11 chrome screenshot from the deterministic isolated GUI fixture (no live network). The highlighted selection and caret are browser-owned. Clipboard/paste, full Unicode input and mouse-drag selection are not implemented.
 
+## Native BEF host preview
+
+HematoBrowser is the first application consumer of the pinned, independent [Bloodium Embedded Framework](https://github.com/melkyfb/Bloodium/blob/da5087000bc144149e9aa559876e86af07185a4a/docs/EMBEDDED_FRAMEWORK.md). Open the trusted local fixture in an embedded X11 window, without the address bar or browser navigation:
+
+```sh
+build/hemato-browser --embedded-local-ui "$PWD/build/hemato-session-renderer" < examples/embedded-local.html
+# From the extracted Linux distribution:
+./run-embedded-demo.sh
+```
+
+![Actual native BEF preview of the bundled local fixture](docs/screenshots/bef-embedded-preview.png)
+
+This screenshot is captured from the actual X11 preview running the bundled local fixture, not a mock.
+
+Resize, click a link and scroll. The host uses BEF's correlated frame token, never opens link destinations, and retains the last verified frame if a renderer fails. Closing the window consumes its session. The Linux archive also includes the independent CLI example `bin/hemato-embed-demo`. This is a static trusted-local experiment, not a CEF-compatible ABI or general web embedder. Existing local interactive and experimental static HTTPS browser modes remain separate; no Windows GUI, credential input, remote resources or scripts in BEF.
+
 ## Chrome extension compatibility foundation
 
 Manifest V3 compatibility is a future target; development is paused until the browser-first gates pass. The current Blood-only

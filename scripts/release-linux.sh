@@ -14,23 +14,24 @@ python3 -B tests/submodule_layout_test.py
 blood --version | grep -F 'blood 0.0.28 '
 blood check --offline
 blood test --offline
-for target in headless renderer session_renderer broker browser network extension_inspect extension_lab extension_registry_lab extension_profile_lab sandbox_probe; do
+for target in headless embed_demo renderer session_renderer broker browser network extension_inspect extension_lab extension_registry_lab extension_profile_lab sandbox_probe; do
     bin=${target//_/-}
     blood build --offline --release "app.$target.main" -o "$bundle/bin/hemato-$bin"
 done
-export BIN="$bundle/bin/hemato-headless" RENDERER="$bundle/bin/hemato-renderer" SESSION_RENDERER="$bundle/bin/hemato-session-renderer" BROKER="$bundle/bin/hemato-broker" NETWORK="$bundle/bin/hemato-network" BROWSER="$bundle/bin/hemato-browser" INSPECTOR="$bundle/bin/hemato-extension-inspect" EXTENSION_LAB="$bundle/bin/hemato-extension-lab" REGISTRY_LAB="$bundle/bin/hemato-extension-registry-lab" PROFILE_LAB="$bundle/bin/hemato-extension-profile-lab" SANDBOX_PROBE="$bundle/bin/hemato-sandbox-probe"
+export EMBED_DEMO="$bundle/bin/hemato-embed-demo" BIN="$bundle/bin/hemato-headless" RENDERER="$bundle/bin/hemato-renderer" SESSION_RENDERER="$bundle/bin/hemato-session-renderer" BROKER="$bundle/bin/hemato-broker" NETWORK="$bundle/bin/hemato-network" BROWSER="$bundle/bin/hemato-browser" INSPECTOR="$bundle/bin/hemato-extension-inspect" EXTENSION_LAB="$bundle/bin/hemato-extension-lab" REGISTRY_LAB="$bundle/bin/hemato-extension-registry-lab" PROFILE_LAB="$bundle/bin/hemato-extension-profile-lab" SANDBOX_PROBE="$bundle/bin/hemato-sandbox-probe"
 python3 -B vendor/bloodium/tests/reference_bundle_test.py
-for suite in integration ipc_integration sandbox_integration raster_integration session_integration link_integration viewport_integration scroll_patch_integration network_integration public_web_integration extensions_integration extension_realm_integration extension_registry_integration extension_profile_integration; do
+for suite in integration ipc_integration sandbox_integration raster_integration session_integration link_integration viewport_integration scroll_patch_integration embed_integration network_integration public_web_integration extensions_integration extension_realm_integration extension_registry_integration extension_profile_integration; do
     python3 "vendor/bloodium/tests/$suite.py"
 done
 if [[ ${RELEASE_GUI_TESTS:-1} == 1 ]]; then
-    for suite in browser_integration navigation_integration session_gui_integration link_gui_integration link_policy_integration web_gui_integration viewport_gui_integration scroll_gui_integration address_gui_integration; do
+    for suite in browser_integration navigation_integration session_gui_integration link_gui_integration link_policy_integration web_gui_integration viewport_gui_integration scroll_gui_integration address_gui_integration embedded_gui_integration; do
         REQUIRE_GUI_RESIZE=1 xvfb-run -a -s '-screen 0 1280x800x24' python3 "tests/$suite.py"
     done
 else
     echo 'GUI validation skipped: local packaging check only, not eligible for publication.'
 fi
 cp -a vendor/bloodium/examples "$bundle/examples"
+cp examples/embedded-local.html "$bundle/examples/embedded-local.html"
 cp docs/RELEASES.md "$bundle/RELEASES.md"
 cp -a vendor/bloodium/docs/licenses "$bundle/licenses"
 git rev-parse HEAD > "$bundle/SOURCE_COMMIT"
@@ -42,7 +43,13 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 exec "$root/bin/hemato-browser" --trusted-session-ui "$root/bin/hemato-session-renderer" --script < "$root/examples/interactive.html"
 RUN
-chmod +x "$bundle/run-demo.sh"
+cat > "$bundle/run-embedded-demo.sh" <<'RUN'
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+exec "$root/bin/hemato-browser" --embedded-local-ui "$root/bin/hemato-session-renderer" < "$root/examples/embedded-local.html"
+RUN
+chmod +x "$bundle/run-demo.sh" "$bundle/run-embedded-demo.sh"
 archive=hemato-browser-linux-x86_64.tar.gz
 tar -C "$work" -czf "$out/$archive" hemato-browser-linux-x86_64
 (cd "$out" && sha256sum "$archive" > "$archive.sha256")
