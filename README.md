@@ -258,10 +258,13 @@ build/hemato-browser --responsive-web-ui "$PWD/build/hemato-session-renderer" "$
 # Fixed 800×600 compatibility mode: --experimental-web-ui
 ```
 
-Type a public HTTPS URL (e.g. `https://example.com/`) or press Ctrl+L. Use Ctrl+T for a new tab, Ctrl+Tab to switch, Ctrl+W to close and Ctrl+R to reload. The separate network
+Type a public HTTPS URL (e.g. `https://example.com/`) or press Ctrl+L to select the current address (or the draft if editing). Click again to position the caret. Arrow keys and Home/End move it, Shift extends the selection, Ctrl+A selects everything, Delete/Backspace remove characters or the selection, Enter submits, and Escape restores the last committed address. Long addresses scroll within the field as the caret moves. Use Ctrl+T for a new tab, Ctrl+Tab to switch, Ctrl+W to close and Ctrl+R to reload. The separate network
 worker supplies a bounded, verified final URL and HTML to the broker, and the
 sandboxed renderer runs with scripts disabled. UTF-8 HTML is limited to 64 KiB; same-origin CSS, PNG/JPEG/WebP, restricted inert SVG and TrueType/WOFF resources have separate strict budgets and MIME/redirect checks. The four-tab laboratory reloads the selected document from its verified snapshot; responsive mode reflows the active document; full asynchronous renderer scheduling remains pending. Do not enter credentials or browse private data.
 
+![Selected address in the native HematoBrowser chrome](docs/screenshots/address-editor.png)
+
+Actual X11 chrome screenshot from the deterministic isolated GUI fixture (no live network). The highlighted selection and caret are browser-owned. Clipboard/paste, full Unicode input and mouse-drag selection are not implemented.
 
 ## Chrome extension compatibility foundation
 

@@ -1,0 +1,168 @@
+/// Browser-owned single-line ASCII address editor. Public URL policy already
+/// rejects non-ASCII input; cursor and selection offsets are byte offsets.
+namespace app.browser
+
+struct AddressEditor {
+    text:str
+    active:bool
+    caret:u64
+    anchor:u64
+}
+
+struct AddressView {
+    text:str
+    start:u64
+    caret:u64
+    selection_start:u64
+    selection_end:u64
+}
+
+fn address_editor(text:str)->AddressEditor {
+    AddressEditor{text:text.clone(),active:false,caret:text.len(),anchor:text.len()}
+}
+
+fn begin_address_edit(mut editor:AddressEditor) {
+    editor.active=true
+    editor.caret=editor.text.len()
+    editor.anchor=0u64
+}
+
+fn address_select_all(mut editor:AddressEditor) {
+    editor.caret=editor.text.len()
+    editor.anchor=0u64
+}
+
+fn address_move(mut editor:AddressEditor,position:u64,extend:bool) {
+    editor.caret=std.num.min(position,editor.text.len())
+    if !extend {editor.anchor=editor.caret}
+}
+
+priv fn address_arrow(mut editor:AddressEditor,left:bool,extend:bool) {
+    let lo=std.num.min(editor.caret,editor.anchor)
+    let hi=std.num.max(editor.caret,editor.anchor)
+    if !extend && lo!=hi {address_move(mut editor,if left {lo} else {hi},false);return}
+    let next=if left {
+        if editor.caret>0u64 {editor.caret-1u64} else {0u64}
+    } else {std.num.min(editor.caret+1u64,editor.text.len())}
+    address_move(mut editor,next,extend)
+}
+
+fn address_replace(mut editor:AddressEditor,replacement:str,limit:u64) {
+    let lo=std.num.min(editor.caret,editor.anchor)
+    let hi=std.num.max(editor.caret,editor.anchor)
+    // A URL accepted from a redirect can be longer than the typing limit.
+    // Always allow deletion; only reject insertions that exceed the limit.
+    if replacement.len()>0u64 && editor.text.len()-(hi-lo)+replacement.len()>limit {return}
+    for i in 0u64..replacement.len() {
+        let b=replacement.byte(i)
+        if b<32u8 || b>126u8 {return}
+    }
+    let prefix=editor.text[0u64..lo].clone()
+    let suffix=editor.text[hi..editor.text.len()].clone()
+    editor.text="${prefix}${replacement}${suffix}"
+    editor.caret=lo+replacement.len()
+    editor.anchor=editor.caret
+}
+
+fn address_delete(mut editor:AddressEditor,backward:bool) {
+    if editor.caret==editor.anchor {
+        if backward && editor.caret>0u64 {editor.anchor=editor.caret-1u64}
+        else if !backward && editor.caret<editor.text.len() {editor.anchor=editor.caret+1u64}
+        else {return}
+    }
+    address_replace(mut editor,"",0u64)
+}
+
+/// Keep the caret within the drawable cells (including the empty end cell).
+/// A non-editing address always shows its prefix rather than its suffix.
+fn address_view(editor:AddressEditor,capacity:u64)->AddressView {
+    let cells=std.num.max(1u64,capacity)
+    let caret=editor.caret
+    let start=if editor.active && caret>=cells {caret-cells+1u64} else {0u64}
+    let end=std.num.min(start+cells,editor.text.len())
+    let lo=std.num.clamp(std.num.min(editor.caret,editor.anchor),start,end)
+    let hi=std.num.clamp(std.num.max(editor.caret,editor.anchor),start,end)
+    AddressView{text:editor.text[start..end].clone(),start:start,caret:if editor.active {caret-start} else {0u64},selection_start:lo-start,selection_end:hi-start}
+}
+
+fn address_click(mut editor:AddressEditor,cell:u64,capacity:u64) {
+    if !editor.active {begin_address_edit(mut editor);return}
+    let shown=address_view(editor,capacity)
+    address_move(mut editor,shown.start+std.num.min(cell,shown.text.len()),false)
+}
+
+test "address editor preserves selected draft and replaces an interior range" {
+    let editor=address_editor("about:demo")
+    begin_address_edit(mut editor)
+    assert editor.anchor==0u64 && editor.caret==10u64
+    address_move(mut editor,6u64,false)
+    address_move(mut editor,10u64,true)
+    address_replace(mut editor,"home",32u64)
+    assert editor.text=="about:home"
+    assert editor.caret==10u64 && editor.anchor==10u64
+    address_select_all(mut editor)
+    address_replace(mut editor,"https://example.com/",32u64)
+    assert editor.text=="https://example.com/"
+}
+
+test "address arrows collapse selections or extend them and clamp to edges" {
+    let editor=address_editor("abcd")
+    begin_address_edit(mut editor)
+    address_arrow(mut editor,true,false)
+    assert editor.caret==0u64 && editor.anchor==0u64
+    address_arrow(mut editor,true,false)
+    assert editor.caret==0u64
+    address_arrow(mut editor,false,true)
+    address_arrow(mut editor,false,true)
+    assert editor.caret==2u64 && editor.anchor==0u64
+    address_arrow(mut editor,false,false)
+    assert editor.caret==2u64 && editor.anchor==2u64
+    address_move(mut editor,99u64,false)
+    address_arrow(mut editor,false,false)
+    assert editor.caret==4u64
+}
+
+test "address replacement enforces ASCII and valid bounded insertion while allowing deletion" {
+    let editor=address_editor("abcd")
+    begin_address_edit(mut editor)
+    address_move(mut editor,4u64,false)
+    address_replace(mut editor,"x",4u64)
+    assert editor.text=="abcd" && editor.caret==4u64
+    address_replace(mut editor,"\u{00e9}",5u64)
+    address_replace(mut editor,"\n",5u64)
+    assert editor.text=="abcd" && editor.caret==4u64
+    address_delete(mut editor,true)
+    assert editor.text=="abc" && editor.caret==3u64
+    address_delete(mut editor,false)
+    assert editor.text=="abc"
+    address_move(mut editor,0u64,false)
+    address_delete(mut editor,true)
+    assert editor.text=="abc"
+    address_delete(mut editor,false)
+    assert editor.text=="bc" && editor.caret==0u64
+}
+
+test "address viewport clips selection and reserves one visible caret cell" {
+    let editor=address_editor("abcdefghij")
+    let unfocused=address_view(editor,4u64)
+    assert unfocused.text=="abcd" && unfocused.start==0u64
+    begin_address_edit(mut editor)
+    let shown=address_view(editor,4u64)
+    assert shown.text=="hij" && shown.start==7u64 && shown.caret==3u64
+    assert shown.selection_start==0u64 && shown.selection_end==3u64
+    let narrow=address_view(editor,1u64)
+    assert narrow.text=="" && narrow.caret==0u64
+    address_click(mut editor,1u64,4u64)
+    assert editor.caret==8u64 && editor.anchor==8u64
+    address_move(mut editor,0u64,false)
+    let start=address_view(editor,4u64)
+    assert start.text=="abcd" && start.start==0u64 && start.caret==0u64
+}
+
+test "address click first selects all and subsequent click collapses caret" {
+    let editor=address_editor("https://example.com/")
+    address_click(mut editor,2u64,60u64)
+    assert editor.active && editor.anchor==0u64 && editor.caret==editor.text.len()
+    address_click(mut editor,8u64,60u64)
+    assert editor.anchor==8u64 && editor.caret==8u64
+}
