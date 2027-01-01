@@ -8,7 +8,7 @@ scripting disabled and a 64 KiB HTML cap. This is not general web browsing.
 
 | Archive | Platform | Included |
 | --- | --- | --- |
-| `hemato-browser-linux-x86_64.tar.gz` | Linux x86-64, X11/XWayland | Native GUI laboratory, headless engine, render/broker/network and extension test executables, examples |
+| `hemato-browser-linux-x86_64.tar.gz` | Linux x86-64, X11/XWayland | Native GUI laboratory, headless engine, render/broker/network, trusted BEF preview, embed CLI and extension test executables, examples |
 | `hemato-browser-linux-x86_64.deb` | Compatible glibc-based Debian/Ubuntu/Pop!_OS x86-64 | System package, desktop launcher and CLI, managed by APT/dpkg |
 | `hemato-browser-linux-x86_64.rpm` | Compatible glibc-based RPM distributions x86-64 | System package, desktop launcher and CLI, managed by DNF/RPM |
 | `hemato-browser-linux-x86_64.bin` | Compatible glibc-based Linux x86-64 | Per-user portable installer; no root or package-manager changes |
@@ -38,7 +38,9 @@ sudo dnf install ./hemato-browser-linux-x86_64.rpm
 Launch **Bloodium (Laboratory)** from the desktop menu or run `hemato-browser`
 from a terminal. This opens the bounded responsive static HTTPS laboratory;
 do not enter credentials. `hemato-headless --help` runs the CLI. Installed
-payload: `/opt/hemato-browser`; remove through
+payload: `/opt/hemato-browser`; the opt-in trusted BEF example is
+`/opt/hemato-browser/run-embedded-demo.sh`. The desktop launcher remains
+the separate static HTTPS laboratory. Remove through
 `sudo apt remove hemato-browser` or `sudo dnf remove hemato-browser`.
 DEB dependency metadata derives the minimum glibc symbol/loader ABI from
 the compiled executables; RPM uses native ELF dependency generation. These
@@ -88,6 +90,10 @@ There are no automatic update checks or installations in this alpha.
 Extract the archive into a directory you own. Linux requires a compatible
 system C runtime and `libX11.so.6`; no root privileges are necessary for use.
 On Linux run `./run-demo.sh` for the registered local interactive fixture.
+Run `./run-embedded-demo.sh` for the independent BEF native preview of trusted,
+static local HTML (no remote content, scripts, credential input or browser
+navigation); the bundled example demonstrates resize, scroll and blocked links.
+The BEF mode and CLI demonstration are Linux-only in this distribution.
 For the static public HTTPS laboratory (no credentials or remote scripts):
 
 ```sh

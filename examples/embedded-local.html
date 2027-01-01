@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HematoBrowser Embedded Framework</title>
+<style>
+html,body{margin:0;background:#101827;color:#e6edf6;font-family:sans-serif}
+main{max-width:680px;margin:0 auto;padding:32px}
+h1{font-size:32px;line-height:1.2;margin:8px 0 14px}
+p{font-size:17px;line-height:1.6;margin:8px 0 18px}
+.badge{font-size:13px;letter-spacing:1px;color:#80d7f1}
+.card{border:1px solid #344a5c;background:#192a3c;padding:20px;margin:18px 0;border-radius:10px}
+a{display:block;background:#294f67;color:white;padding:12px;width:260px;border-radius:6px}
+@media(max-width:420px){main{padding:14px}h1{font-size:24px}}
+</style>
+</head>
+<body>
+<main>
+<p class="badge">BLOODIUM EMBEDDED FRAMEWORK / TRUSTED LOCAL</p>
+<h1>One engine, many native applications.</h1>
+<p>This static page is displayed through the BEF session API by HematoBrowser, without the browser navigation chrome.</p>
+<div class="card"><h2>Resize the window</h2><p>The host requests a new frame and the embedded document reflows. Input is correlated to the frame actually displayed.</p></div>
+<div class="card"><h2>Try a link</h2><a href="https://example.invalid/">Test blocked navigation</a><p>Nothing is fetched: the window title reports the blocked intent. Scripts and network access are disabled in this mode.</p></div>
+<div class="card"><h2>Scroll and close</h2><p>Wheel events scroll the same embedded session. Closing the window consumes the session and reaps its renderer.</p></div>
+</main>
+</body>
+</html>
