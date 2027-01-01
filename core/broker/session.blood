@@ -10,6 +10,7 @@ pub struct LiveSession {
     responsive:bool
     width:u16
     height:u16
+    previous:bloodium.ipc.SessionFrame
 }
 
 pub struct SessionStart {
@@ -24,7 +25,7 @@ pub const MAX_INTERACTIVE_HTML: u64 = 4072u64
 const SESSION_LIFETIME_NS: u64 = 600000000000u64
 const SESSION_RESPONSE_NS: u64 = 5000000000u64
 
-fn receive_frame(mut child: std.sys.IoChild, id: u32, epoch: u32,responsive:bool,w:u16,h:u16) -> Option<bloodium.ipc.SessionFrame> needs { std.sys.Clock } {
+fn receive_reply(mut child: std.sys.IoChild, id: u32, epoch: u32,responsive:bool,w:u16,h:u16,allow_patch:bool) -> Option<Vec<u8>> needs { std.sys.Clock } {
     let expected = bloodium.ipc.HEADER_SIZE
     let started = std.sys.Clock.now()
     let out = std.bytes.Bytes.new()
@@ -34,12 +35,17 @@ fn receive_frame(mut child: std.sys.IoChild, id: u32, epoch: u32,responsive:bool
         let n = try { child.read_stdout_within(mut out, SESSION_RESPONSE_NS - elapsed)? } catch { std.sys.IoError { .. } => return .None }
         if n==0u64 {return .None}
         if out.len()>=bloodium.ipc.HEADER_SIZE {
-            let .Some(size)=if responsive {bloodium.ipc.viewport_response_size(out.view_of(),id,epoch,w,h)} else {bloodium.ipc.session_response_size(out.view_of(),id,epoch)} else {return .None}
+            let .Some(size)=if allow_patch && bloodium.ipc.is_scroll_patch(out.view_of()) {bloodium.ipc.scroll_patch_response_size(out.view_of(),id,epoch,w,h)} else if responsive {bloodium.ipc.viewport_response_size(out.view_of(),id,epoch,w,h)} else {bloodium.ipc.session_response_size(out.view_of(),id,epoch)} else {return .None}
             expected=bloodium.ipc.HEADER_SIZE+size
             if out.len()>expected {return .None}
         }
     }
-    if responsive {bloodium.ipc.viewport_decode_response(out.view_of(),id,epoch,w,h)} else {bloodium.ipc.session_decode_response(out.view_of(),id,epoch)}
+    .Some(out.into_vec())
+}
+
+fn receive_frame(mut child:std.sys.IoChild,id:u32,epoch:u32,responsive:bool,w:u16,h:u16)->Option<bloodium.ipc.SessionFrame> needs {std.sys.Clock} {
+    let .Some(raw)=receive_reply(mut child,id,epoch,responsive,w,h,false) else {return .None}
+    if responsive {bloodium.ipc.viewport_decode_response(raw,id,epoch,w,h)} else {bloodium.ipc.session_decode_response(raw,id,epoch)}
 }
 
 /// Do not let a stopped or malicious renderer block on a full input pipe.
@@ -82,7 +88,7 @@ fn start_session_mode(renderer:str,epoch:u32,html:str,run_js:bool,remote:bool,st
     if !sent { child.abort(); return .None }
     let .Some(frame) = receive_frame(mut child, 1u32, epoch,false,bloodium.ipc.MAX_RASTER_WIDTH,bloodium.ipc.MAX_RASTER_HEIGHT) else { child.abort(); return .None }
     if frame.link != bloodium.ipc.LinkIntent.Noop { child.abort(); return .None }
-    .Some(SessionStart { session: LiveSession { child: child, id: 1u32, epoch: epoch,remote:remote,responsive:false,width:frame.width,height:frame.height }, frame: frame })
+    .Some(SessionStart { session: LiveSession { child: child, id: 1u32, epoch: epoch,remote:remote,responsive:false,width:frame.width,height:frame.height,previous:frame.clone() }, frame: frame })
 }
 
 /// Remaining correlated replies within the existing per-document cap.
@@ -101,7 +107,14 @@ pub fn session_event(mut s: LiveSession, kind: u8, x: u16, y: u16) -> Option<blo
     if request.len() == 0u64 { return .None }
     let sent = send_bounded(mut s.child,request)
     if !sent { return .None }
-    let .Some(frame) = receive_frame(mut s.child, next, s.epoch,responsive,w,h) else { return .None }
+    let patch=kind==bloodium.ipc.SCROLL_PATCH_COMMAND
+    let .Some(raw)=receive_reply(mut s.child,next,s.epoch,responsive,w,h,patch) else {return .None}
+    let decoded=if patch && bloodium.ipc.is_scroll_patch(raw) {
+        bloodium.ipc.scroll_patch_apply(raw,s.previous,next,s.epoch,y)
+    } else if responsive {bloodium.ipc.viewport_decode_response(raw,next,s.epoch,w,h)}
+    else {bloodium.ipc.session_decode_response(raw,next,s.epoch)}
+    let .Some(frame)=decoded else {return .None}
+    if patch && (frame.max_scroll!=s.previous.max_scroll || frame.scroll!=std.num.min(y,s.previous.max_scroll)) {return .None}
     if kind != 2u8 && frame.link != bloodium.ipc.LinkIntent.Noop { return .None }
     // Capabilities are known by the broker, not by renderer-provided flags.
     // In particular, a compromised remote renderer must not make its forged
@@ -110,10 +123,11 @@ pub fn session_event(mut s: LiveSession, kind: u8, x: u16, y: u16) -> Option<blo
     if s.remote && (frame.link is .Home || frame.link is .Demo) {return .None}
     s.id = next
     s.responsive=responsive;s.width=w;s.height=h
+    s.previous=frame.clone()
     .Some(frame)
 }
 
 pub fn close_session(move s: LiveSession) needs { std.sys.Process } {
-    let LiveSession { child, id: _, epoch: _,remote:_,responsive:_,width:_,height:_ } = move s
+    let LiveSession { child, id: _, epoch: _,remote:_,responsive:_,width:_,height:_,previous:_ } = move s
     child.abort()
 }

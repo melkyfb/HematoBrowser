@@ -51,12 +51,21 @@ fn read_frame(allow_stream:bool) -> ReadFrame needs { std.sys.Stdio } {
     .Message(req)
 }
 
-fn respond(mut s: bloodium.DocumentSession, id: u32, epoch: u32, link: bloodium.ipc.LinkIntent,responsive:bool) -> bool needs { std.sys.Stdio } {
+fn respond(mut s: bloodium.DocumentSession, id: u32, epoch: u32, link: bloodium.ipc.LinkIntent,responsive:bool,allow_patch:bool) -> bool needs { std.sys.Stdio } {
     if bloodium.session_failed(s) { return false }
-    let (img,_painted_rows) = bloodium.session_raster_cached(mut s)
+    let update=bloodium.session_raster_update(mut s)
+    let img=update.image
     let scroll=bloodium.session_offset(s).to_u16()
     let maximum=bloodium.session_max_scroll(s).to_u16()
-    let data=if responsive {
+    let patch:Vec<u8>=[]
+    if allow_patch && link==bloodium.ipc.LinkIntent.Noop && id>=2u32 {
+        if update.damage is .Some(damage) {
+            let bands:Vec<bloodium.ipc.PatchBand>=[]
+            for band in damage.bands {bands.push(bloodium.ipc.PatchBand{top:band.top.to_u16(),rows:band.height.to_u16()})}
+            patch=bloodium.ipc.scroll_patch_response(id,epoch,img.w.to_u16(),img.h.to_u16(),id-1u32,damage.base_offset.to_u16(),scroll,maximum,bands,img.px)
+        }
+    }
+    let data=if !patch.is_empty() {move patch} else if responsive {
         bloodium.ipc.viewport_response(id,epoch,scroll,maximum,img.w.to_u16(),img.h.to_u16(),link,img.px)
     } else {bloodium.ipc.session_response(id,epoch,scroll,maximum,link,img.px)}
     if data.len() == 0u64 { return false }
@@ -101,7 +110,7 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
     let id = 1u32
     let epoch = load.epoch
     let responsive=false
-    if !respond(mut doc, id, epoch, bloodium.ipc.LinkIntent.Noop,responsive) { return 3u8 }
+    if !respond(mut doc, id, epoch, bloodium.ipc.LinkIntent.Noop,responsive,false) { return 3u8 }
     loop {
         let result = read_frame(false)
         if result is .Eof { return 0u8 }
@@ -122,12 +131,12 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
                 .Noop => bloodium.ipc.LinkIntent.Noop
                 .Href{href} => bloodium.ipc.LinkIntent.Href{href:href.clone()}
             }
-        } else if req.kind == 3u8 { bloodium.session_scroll(mut doc, req.y.to_u64()) }
+        } else if req.kind == 3u8 || req.kind==bloodium.ipc.SCROLL_PATCH_COMMAND { bloodium.session_scroll(mut doc, req.y.to_u64()) }
         else if req.kind==6u8 {
             if req.version!=3u8 || !bloodium.session_resize(mut doc,req.x.to_u64(),req.y.to_u64()) {return 2u8}
             responsive=true
         }
         else { return 2u8 }
-        if !respond(mut doc, id, epoch, link,responsive) { return 3u8 }
+        if !respond(mut doc, id, epoch, link,responsive,req.kind==bloodium.ipc.SCROLL_PATCH_COMMAND) { return 3u8 }
     }
 }

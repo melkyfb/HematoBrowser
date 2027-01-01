@@ -277,3 +277,14 @@ separately reordered fixed layer. No changed protocol or renderer
 capabilities; entire correlated RGBA frames still go to the broker.
 Rotated scratch layers, an exhausted planning bound, and a fully damaged
 viewport retain full rasterization.
+
+### Compact scroll IPC
+
+The renderer returns either the existing full raster or a bounded BLS4
+set of changed row bands for an explicitly requested scroll. The
+trusted broker validates the prior frame identity, dimensions, scroll
+delta and complete exposed-row coverage before reconstruction. UI
+painting, isolation, URL/link authority and size limits remain
+unchanged. See [Session protocol](SESSION_PROTOCOL.md) for the layout
+and validation rules. This is a reduction in pipe traffic, not
+incremental GPU presentation.

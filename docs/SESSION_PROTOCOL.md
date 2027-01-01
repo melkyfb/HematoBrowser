@@ -164,3 +164,45 @@ The original --experimental-web-ui mode remains fixed-size for compatibility.
 Responsive mode does not imply complete CSS/JS, high-DPI or Web Platform
 conformance. Tests: `viewport_integration.py` and
 `viewport_gui_integration.py` (real X11 window with synthetic public content).
+
+## BLS4 opt-in scroll damage reply
+
+The trusted shell uses kind 7, an opt-in scroll command with the same
+zero-body BLS1 or negotiated BLS3 request header, x=0 and y=absolute
+scroll offset. Kind 3 is unchanged and always requests a full response.
+The isolated renderer may return a full BLS1/BLS3 kind-4 reply when the
+damage is not reusable or is not smaller than the full raster.
+
+For an eligible kind-7 reply, the 24-byte header is `BLS4`, version 4,
+kind 8, flags/reserved zero, next sequential request ID, matching epoch,
+new clamped scroll in x, unchanged maximum scroll in y, and the exact
+little-endian body length. The body is:
+
+| Offset | Type | Meaning |
+|---:|---|---|
+| 0 | u16 | viewport width |
+| 2 | u16 | viewport height |
+| 4 | u32 | previous request ID (current ID minus 1) |
+| 8 | u16 | previous committed scroll |
+| 10 | u16 | band count (0..8) |
+| 12 | band count × (u16 top, u16 rows) | ascending, non-overlapping complete row descriptors |
+| 12 + 4 × band count | byte array | concatenated tightly packed RGBA rows in descriptor order |
+
+There is no href or link intent. The body must be smaller than raw full
+RGBA. New and previous dimensions, epoch, ID, offsets, scroll maximum
+and requested clamped destination must agree with broker-owned state.
+A nonzero delta must overlap the previous viewport; all newly exposed
+rows must be covered by the sorted bands. Zero delta requires zero bands.
+The broker rejects any unexpected patch kind, length, stale base,
+overlap, gap in exposure, out-of-range band or non-scroll intent. It
+validates every descriptor and total payload before shifting a copy of
+the previous verified pixels or applying any bytes. Failed replies
+cannot replace the committed page. Only one bounded full base is
+retained per live renderer, in addition to existing browser snapshots.
+No new request count, renderer authority, resource or sandbox limit.
+
+The native X11 shell still receives a reconstructed full validated
+frame from the broker; incremental XImage/pixmap upload is separate
+future work. The protocol does not assert that remote-renderer content
+is semantically trustworthy; it validates the memory and correlation
+boundary.

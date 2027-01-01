@@ -530,3 +530,35 @@ trip of 21.58 ms before and 9.86 ms after (33 offsets). LendLoop's
 1600×900 bundle measured 12.96 ms and 8.73 ms. These are single-machine
 illustrative measurements; simple pages may show little improvement
 and no end-to-end frame-rate or browser-parity claim is made.
+
+## Compact scroll damage transport
+
+An opt-in kind-7 scroll request permits a BLS4 damage-band reply. The
+broker retains one previously verified viewport, checks that the base
+request, epoch, dimensions, scroll bounds and destination are correlated,
+validates up to eight complete row bands and the exact payload length,
+and reconstructs the full raster before presenting it. All exposed rows
+must be present; malformed, stale, overlapping or incomplete patches
+fail closed. Full BLS1/BLS3 replies remain the fallback, and the original
+kind-3 scroll command remains unchanged. No sandbox/resource cap changed.
+
+Reproducible release-build comparison against the same renderer using
+full replies: 16 compact patches and 6 full fallbacks on a two-viewport
+synthetic sequence; 29,048,080 of 43,930,172 IPC bytes saved (66.1%).
+For the locally captured melky.tech public bundle, 49 patches and 17
+fallbacks saved 135,080,796 of 253,441,716 bytes (53.3%); captured W3C
+saved 194,232,908 bytes (76.6%). Every reconstructed frame equaled its
+full-reference RGBA byte for byte, including jumps, reversal,
+dimension negotiation and clamped/repeated offsets.
+
+```sh
+SESSION_RENDERER=/path/to/hemato-session-renderer python3 tests/scroll_patch_integration.py
+# Optional capture already held locally; no network fetch:
+SESSION_RENDERER=/path/to/hemato-session-renderer python3 tests/scroll_patch_integration.py --bundle /path/to/public-document.json
+```
+
+Native GUI regression also injects a correlated patch omitting exposed
+rows and confirms old pixels remain visible and the child is reaped.
+Only renderer-to-broker bytes are saved; X11 still receives complete
+validated raster uploads, and a small additional bounded broker base
+is retained. Savings are not a measured end-to-end FPS guarantee.

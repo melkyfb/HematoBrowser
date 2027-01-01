@@ -80,7 +80,7 @@ pub fn session_request_size(h: [u8]) -> Option<u64> {
         if id<2u32 || flags!=0u8 || size!=0u64 {return .None}
         if kind==6u8 {if !viewport_valid(x,y) {return .None}}
         else if kind==2u8 {if x>=SESSION_MAX_WIDTH || y>=SESSION_MAX_HEIGHT {return .None}}
-        else if kind==3u8 {if x!=0u16 || y>SESSION_MAX_SCROLL {return .None}}
+        else if kind==3u8 || kind==SCROLL_PATCH_COMMAND {if x!=0u16 || y>SESSION_MAX_SCROLL {return .None}}
         else {return .None}
         return .Some(0u64)
     }
@@ -88,7 +88,8 @@ pub fn session_request_size(h: [u8]) -> Option<u64> {
         if id != 1u32 || flags > 1u8 || x != 0u16 || y != 0u16 || size > MAX_REQUEST { return .None }
     } else if kind == 2u8 {
         if flags != 0u8 || x >= MAX_RASTER_WIDTH || y >= MAX_RASTER_HEIGHT || size != 0u64 { return .None }
-    } else if kind == 3u8 {
+    } else if kind == 3u8 || kind==SCROLL_PATCH_COMMAND {
+        if kind==SCROLL_PATCH_COMMAND && id<2u32 {return .None}
         if flags != 0u8 || x != 0u16 || y > SESSION_MAX_SCROLL || size != 0u64 { return .None }
     } else { return .None }
     .Some(size)

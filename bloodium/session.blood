@@ -4,7 +4,9 @@ namespace bloodium
 
 struct ScrollSvgSpan {low:f64,high:f64}
 struct ScrollProfile {eligible:bool,fixed_rows:Vec<bool>,svg_spans:Vec<ScrollSvgSpan>}
-struct ScrollBand {top:u64,height:u64}
+pub struct ScrollBand {pub top:u64,pub height:u64}
+pub struct ScrollDamage {pub base_offset:u64,pub bands:Vec<ScrollBand>}
+pub struct RasterUpdate {pub image:gfx.raster.Image,pub painted_rows:u64,pub damage:Option<ScrollDamage>}
 
 struct ScrollRaster {
     offset:u64
@@ -419,31 +421,32 @@ fn scroll_bands(profile:ScrollProfile,h:u64,scroll:u64,delta:u64,down:bool)->Vec
     bands
 }
 
-fn repair_scroll(move previous:gfx.raster.Image,s:DocumentSession,profile:ScrollProfile,delta:u64,down:bool)->(Option<gfx.raster.Image>,u64) {
+fn repair_scroll(move previous:gfx.raster.Image,s:DocumentSession,profile:ScrollProfile,delta:u64,down:bool)->(Option<gfx.raster.Image>,u64,Vec<ScrollBand>) {
     let bands=scroll_bands(profile,s.height,s.scroll,delta,down)
-    if bands.is_empty() {return (.None,s.height)}
+    if bands.is_empty() {return (.None,s.height,[])}
     let img=move previous
-    if !gfx.raster.shift_scroll_rows(mut img,delta,down) {return (.None,s.height)}
+    if !gfx.raster.shift_scroll_rows(mut img,delta,down) {return (.None,s.height,[])}
     let painted=0u64
     for band in bands {
         let strip=engine.paint.paint_viewport_band(s.doc,s.styles,s.layout,band.top,band.height,s.height,s.scroll,s.images,s.fonts)
-        if !gfx.raster.overwrite_scroll_band(mut img,strip,band.top) {return (.None,s.height)}
+        if !gfx.raster.overwrite_scroll_band(mut img,strip,band.top) {return (.None,s.height,[])}
         painted+=band.height
     }
-    (.Some(move img),painted)
+    (.Some(move img),painted,move bands)
 }
 
 /// Retain one previous viewport of the same immutable layout; all dirty
 /// bands are completely repainted before any pixels may be returned.
-pub fn session_raster_cached(mut s:DocumentSession)->(gfx.raster.Image,u64) {
+pub fn session_raster_update(mut s:DocumentSession)->RasterUpdate {
     let cacheable=s.width>0u64 && s.width<=1920u64 && s.height>0u64 && s.height<=1200u64
-    if !cacheable {s.raster_cache=.None;return (session_raster(s),s.height)}
+    if !cacheable {s.raster_cache=.None;return RasterUpdate{image:session_raster(s),painted_rows:s.height,damage:.None}}
     if s.scroll_profile.is_none() {s.scroll_profile=.Some(scroll_profile(s))}
     let profile=s.scroll_profile.clone()??ScrollProfile{eligible:false,fixed_rows:[],svg_spans:[]}
-    if !profile.eligible {s.raster_cache=.None;return (session_raster(s),s.height)}
+    if !profile.eligible {s.raster_cache=.None;return RasterUpdate{image:session_raster(s),painted_rows:s.height,damage:.None}}
     let old=std.mem.replace(mut s.raster_cache,.None)
     let painted=s.height
     let next:Option<gfx.raster.Image>=.None
+    let damage:Option<ScrollDamage>=.None
     if move old is .Some(cache) {
         let ScrollRaster{offset,image}=move cache
         if image.w==s.width && image.h==s.height {
@@ -451,8 +454,10 @@ pub fn session_raster_cached(mut s:DocumentSession)->(gfx.raster.Image,u64) {
             let delta=if down {s.scroll-offset} else {offset-s.scroll}
             if delta==0u64 {
                 next=.Some(move image);painted=0u64
+                damage=.Some(ScrollDamage{base_offset:offset,bands:[]})
             } else if delta<s.height {
-                let (repaired,rows)=repair_scroll(move image,s,profile,delta,down)
+                let (repaired,rows,bands)=repair_scroll(move image,s,profile,delta,down)
+                if repaired.is_some() {damage=.Some(ScrollDamage{base_offset:offset,bands:move bands})}
                 next=move repaired
                 painted=rows
             }
@@ -460,7 +465,12 @@ pub fn session_raster_cached(mut s:DocumentSession)->(gfx.raster.Image,u64) {
     }
     let img=if move next is .Some(raster) {move raster} else {session_raster(s)}
     s.raster_cache=.Some(ScrollRaster{offset:s.scroll,image:img.clone()})
-    (move img,painted)
+    RasterUpdate{image:move img,painted_rows:painted,damage:move damage}
+}
+
+pub fn session_raster_cached(mut s:DocumentSession)->(gfx.raster.Image,u64) {
+    let RasterUpdate{image,painted_rows,damage:_}=session_raster_update(mut s)
+    (move image,painted_rows)
 }
 
 test "fixed row damage merges real and shifted old positions in either direction" {

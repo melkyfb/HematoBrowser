@@ -488,7 +488,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                 if budget<=scroll_steps+1u64 {scroll_steps=1u64}
                 let next=scroll_step(scroll,queued_scroll,scroll_steps)
                 let started=std.sys.Clock.now()
-                if send_page_event(mut live,3u8,0u16,next) is .Some(frame) {
+                if send_page_event(mut live,bloodium.ipc.SCROLL_PATCH_COMMAND,0u16,next) is .Some(frame) {
                     let elapsed=std.sys.Clock.now()-started
                     if update_surface(d,visual,gc,mut surface,frame.width,frame.height,frame.pixels) {
                         if public {current_pixels=frame.pixels.clone()}
