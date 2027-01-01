@@ -10,6 +10,7 @@ bundle="$work/hemato-browser-linux-x86_64"
 mkdir -p "$bundle/bin"
 export BLOOD_JOBS="${BLOOD_JOBS:-2}"
 export BLOOD_DB="${BLOOD_DB:-$work/db}"
+python3 -B tests/submodule_layout_test.py
 blood --version | grep -F 'blood 0.0.28 '
 blood check --offline
 blood test --offline
@@ -18,9 +19,9 @@ for target in headless renderer session_renderer broker browser network extensio
     blood build --offline --release "app.$target.main" -o "$bundle/bin/hemato-$bin"
 done
 export BIN="$bundle/bin/hemato-headless" RENDERER="$bundle/bin/hemato-renderer" SESSION_RENDERER="$bundle/bin/hemato-session-renderer" BROKER="$bundle/bin/hemato-broker" NETWORK="$bundle/bin/hemato-network" BROWSER="$bundle/bin/hemato-browser" INSPECTOR="$bundle/bin/hemato-extension-inspect" EXTENSION_LAB="$bundle/bin/hemato-extension-lab" REGISTRY_LAB="$bundle/bin/hemato-extension-registry-lab" PROFILE_LAB="$bundle/bin/hemato-extension-profile-lab" SANDBOX_PROBE="$bundle/bin/hemato-sandbox-probe"
-python3 -B tests/reference_bundle_test.py
+python3 -B vendor/bloodium/tests/reference_bundle_test.py
 for suite in integration ipc_integration sandbox_integration raster_integration session_integration link_integration viewport_integration scroll_patch_integration network_integration public_web_integration extensions_integration extension_realm_integration extension_registry_integration extension_profile_integration; do
-    python3 "tests/$suite.py"
+    python3 "vendor/bloodium/tests/$suite.py"
 done
 if [[ ${RELEASE_GUI_TESTS:-1} == 1 ]]; then
     for suite in browser_integration navigation_integration session_gui_integration link_gui_integration link_policy_integration web_gui_integration viewport_gui_integration scroll_gui_integration; do
@@ -29,10 +30,12 @@ if [[ ${RELEASE_GUI_TESTS:-1} == 1 ]]; then
 else
     echo 'GUI validation skipped: local packaging check only, not eligible for publication.'
 fi
-cp -a examples "$bundle/examples"
+cp -a vendor/bloodium/examples "$bundle/examples"
 cp docs/RELEASES.md "$bundle/RELEASES.md"
-cp -a docs/licenses "$bundle/licenses"
+cp -a vendor/bloodium/docs/licenses "$bundle/licenses"
 git rev-parse HEAD > "$bundle/SOURCE_COMMIT"
+git -C vendor/bloodium rev-parse HEAD > "$bundle/SOURCE_BLOODIUM_COMMIT"
+test "$(cat "$bundle/SOURCE_BLOODIUM_COMMIT")" = "$(git ls-tree HEAD vendor/bloodium | awk '{print $3}')"
 cat > "$bundle/run-demo.sh" <<'RUN'
 #!/usr/bin/env bash
 set -euo pipefail

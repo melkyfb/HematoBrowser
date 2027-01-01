@@ -1,6 +1,0 @@
-Package {
-    name: "app.renderer"
-    version: "0.1.0"
-    deps: [Dep { name: "bloodium" }, Dep { name: "bloodium.ipc" }, Dep { name: "bloodium.sandbox", allow_ffi: true }]
-    caps: [.Stdio]
-}

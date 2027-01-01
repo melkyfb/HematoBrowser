@@ -1,6 +1,0 @@
-Package {
-    name: "app.font_atlas_tool"
-    version: "0.1.0"
-    deps: [Dep { name: "gfx.raster" }]
-    caps: [.Fs,.Env,.Stdio]
-}

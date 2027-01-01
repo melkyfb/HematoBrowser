@@ -1,8 +1,8 @@
 # Bloodium architecture decision
 
-**ADR-001 — same monorepo, distinct public engine boundary — accepted for the initial architecture.**
+**Historical ADR-001 — superseded by [ADR-003](REPOSITORY_SPLIT.md).**
 
-Bloodium is an independent Blood implementation of browser-platform behavior, inspired by Chromium's process and layering architecture. It is not Chromium translated mechanically and makes no compatibility, affiliation, or ABI claim. HematoBrowser is the first embedder. HematoOS may later embed Bloodium through a constrained host interface after the portable contract stabilizes. Keep one source of truth and one test suite until the engine has an actual stable distribution boundary.
+Bloodium is an independent Blood implementation of browser-platform behavior, inspired by Chromium's process and layering architecture. It is not Chromium translated mechanically and makes no compatibility, affiliation, or ABI claim. HematoBrowser is the first embedder. HematoOS may later embed Bloodium through a constrained host interface after the portable contract stabilizes. The independent engine is now [Bloodium](https://github.com/melkyfb/Bloodium); HematoBrowser consumes its exact pinned commit.
 
 The full [v2 engineering specification](SPECIFICATION_V2.md) defines 32 requirement domains, release gates, and verification evidence.
 

@@ -1,7 +1,0 @@
-Package {
-    name: "app.sandbox_probe"
-    version: "0.1.0"
-    deps: [Dep { name: "bloodium.sandbox", allow_ffi: true }]
-    caps: [.Stdio]
-    ffi: Ffi { symbols: ["syscall", "mmap", "open", "socket"] }
-}

@@ -1,6 +1,0 @@
-Package {
-    name: "app.network"
-    version: "0.1.0"
-    deps: [Dep { name: "bloodium.ipc" }, Dep { name: "net.http", caps: [.Net] }, Dep { name:"net.web", caps:[.Clock,.Fs,.Net,.Process,.Random,.Scheduler] }, Dep { name: "bloodium.sandbox", allow_ffi: true }, Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }, Dep { name: "tls", source: .Blood, caps: [.Fs] }]
-    caps: [.Net, .Env, .Stdio, .Clock, .Fs, .Process, .Random, .Scheduler]
-}

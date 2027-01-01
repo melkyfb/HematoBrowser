@@ -14,7 +14,7 @@ function Run([string]$File, [string[]]$Arguments) {
 }
 function Verify-Installation {
     $payload = Join-Path $work $prefix
-    foreach ($relative in @('hemato-headless.exe', 'SOURCE_COMMIT', 'examples/hello.html', 'licenses/Liberation-OFL-1.1.txt')) {
+    foreach ($relative in @('hemato-headless.exe', 'SOURCE_COMMIT', 'SOURCE_BLOODIUM_COMMIT', 'examples/hello.html', 'licenses/Liberation-OFL-1.1.txt')) {
         $expected = (Get-FileHash -Algorithm SHA256 (Join-Path $payload $relative)).Hash
         $actual = (Get-FileHash -Algorithm SHA256 (Join-Path $install $relative)).Hash
         if ($expected -ne $actual) { throw "Installed payload mismatch: $relative" }

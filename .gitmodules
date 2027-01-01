@@ -1,0 +1,3 @@
+[submodule "vendor/bloodium"]
+	path = vendor/bloodium
+	url = https://github.com/melkyfb/Bloodium.git
