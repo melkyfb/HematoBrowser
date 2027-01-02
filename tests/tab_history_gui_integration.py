@@ -3,6 +3,7 @@
 import ctypes as C
 import os
 from pathlib import Path
+from x11_test_utils import wait_viewable
 import re
 import struct
 import subprocess
@@ -49,6 +50,7 @@ sys.stdout.write(json.dumps({{'url':url,'html':'<style>html,body{{background:'+c
 
         until(lambda: len(windows()-old)==1, 'window did not open')
         w = int((windows()-old).pop(),16)
+        wait_viewable(p,w)
         x = C.CDLL('libX11.so.6')
         x.XOpenDisplay.restype=C.c_void_p
         d=x.XOpenDisplay(None)

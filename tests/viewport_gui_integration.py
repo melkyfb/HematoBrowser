@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
+from x11_test_utils import wait_viewable
 
 browser = Path(os.environ["BROWSER"]).resolve()
 renderer = Path(os.environ["SESSION_RENDERER"]).resolve()
@@ -63,6 +64,7 @@ try:
         time.sleep(.1)
     assert len(fresh)==1
     win=int(fresh.pop(),16)
+    wait_viewable(p,win)
     x=C.CDLL("libX11.so.6")
     x.XOpenDisplay.restype=C.c_void_p;d=x.XOpenDisplay(None);assert d
     x.XGetImage.argtypes=[C.c_void_p,C.c_ulong,C.c_int,C.c_int,C.c_uint,C.c_uint,C.c_ulong,C.c_int];x.XGetImage.restype=C.c_void_p

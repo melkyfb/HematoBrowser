@@ -2,6 +2,7 @@
 """Live X11 session events; only this test's own window is accessed."""
 import ctypes as C, os, re, struct, subprocess, time
 from pathlib import Path
+from x11_test_utils import wait_viewable
 browser=Path(os.environ['BROWSER']).resolve()
 renderer=Path(os.environ['SESSION_RENDERER']).resolve()
 fixture=b"""<!doctype html><html><head><style>body{margin:0;background:#111111}button{display:block;width:100px;height:80px;background:#123456;border:0}div{height:1300px;background:#fedcba}</style></head><body><button id="b"></button><div></div><script>var n=0;var b=document.getElementById('b');b.addEventListener('click',function(){n++;if(n==1){b.style.backgroundColor='#aa3300';}else{b.style.backgroundColor='#0033aa';}});</script></body></html>"""
@@ -21,6 +22,7 @@ try:
         time.sleep(.1)
     assert len(fresh)==1
     w=int(fresh.pop(),16)
+    wait_viewable(p,w)
     x=C.CDLL('libX11.so.6')
     x.XOpenDisplay.restype=C.c_void_p; d=x.XOpenDisplay(None); assert d
     x.XGetImage.argtypes=[C.c_void_p,C.c_ulong,C.c_int,C.c_int,C.c_uint,C.c_uint,C.c_ulong,C.c_int]; x.XGetImage.restype=C.c_void_p
