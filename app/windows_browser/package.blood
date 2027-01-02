@@ -4,7 +4,7 @@ Package {
     deps: [Dep { name: "bloodium" }, Dep { name: "gfx.raster" }]
     caps: [.Stdio, .Env]
     ffi: Ffi {
-        symbols: ["CreateWindowExA", "DestroyWindow", "IsWindow", "ShowWindow", "GetMessageA", "TranslateMessage", "DispatchMessageA", "GetClientRect", "BeginPaint", "EndPaint", "StretchDIBits", "InvalidateRect"]
+        symbols: ["CreateWindowExA", "DestroyWindow", "IsWindow", "ShowWindow", "GetMessageA", "TranslateMessage", "DispatchMessageA", "GetClientRect", "BeginPaint", "EndPaint", "StretchDIBits", "InvalidateRect", "SetTimer", "KillTimer"]
         windows: Link { libs: ["user32", "gdi32"] }
     }
 }

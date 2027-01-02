@@ -69,8 +69,29 @@ with subprocess.Popen([exe, "--trusted-demo"], stdout=subprocess.PIPE, stderr=su
     try:
         hwnd = wait_for(find_preview, "native HWND missing")
         wait_for(has_pixels, "native client pixels do not match Bloodium fixture")
+        original = W.RECT()
+        assert rect(hwnd, C.byref(original))
         assert position(hwnd, None, 100, 100, 600, 480, 0x0004 | 0x0010)
-        wait_for(has_pixels, "native client pixels failed after resize")
+
+        def resized_pixels():
+            r = W.RECT()
+            return (rect(hwnd, C.byref(r)) and r.right < original.right
+                    and r.bottom < original.bottom and has_pixels())
+
+        try:
+            wait_for(resized_pixels, "native client pixels failed after resize")
+        except AssertionError:
+            r = W.RECT()
+            rect(hwnd, C.byref(r))
+            dc = get_dc(hwnd)
+            if dc:
+                try:
+                    print("resize diagnostic", (original.right, original.bottom), (r.right, r.bottom),
+                          hex(get_pixel(dc, r.right // 16, r.bottom // 12)),
+                          hex(get_pixel(dc, r.right // 16, r.bottom * 37 // 60)), flush=True)
+                finally:
+                    release_dc(hwnd, dc)
+            raise
         assert post(hwnd, 0x0010, 0, 0), "WM_CLOSE failed"
         assert proc.wait(timeout=10) == 0, "preview did not exit cleanly"
     finally:

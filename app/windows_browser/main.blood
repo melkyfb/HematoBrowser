@@ -42,6 +42,8 @@ extern service Win32 {
     fn end_paint(hwnd:u64,@ptr paint:[u64])->i32 = "EndPaint"
     fn stretch_dib(dc:u64,x:i32,y:i32,w:i32,h:i32,src_x:i32,src_y:i32,src_w:i32,src_h:i32,@ptr pixels:[u8],@ptr info:[i32],usage:u32,rop:u32)->i32 = "StretchDIBits"
     fn invalidate(hwnd:u64,rect:u64,erase:i32)->i32 = "InvalidateRect"
+    fn timer(hwnd:u64,id:u64,ms:u32,callback:u64)->u64 = "SetTimer"
+    fn kill_timer(hwnd:u64,id:u64)->i32 = "KillTimer"
 }
 
 /// x86-64 MSG and PAINTSTRUCT use 8-byte aligned storage. Their buffers
@@ -67,6 +69,17 @@ fn run_window(dib:[u8])->bool needs {Win32} {
     // Process paint/close ourselves and delegate other messages normally.
     let hwnd=Win32.create(0u32,std.bytes.of_str("STATIC\0"),std.bytes.of_str("HematoBrowser | Trusted Windows Preview\0"),0x00cf0000u32,100i32,100i32,820i32,640i32,0u64,0u64,0u64,0u64)
     if hwnd==0u64 {return false}
+    // WM_SIZE is usually delivered synchronously to the system class's
+    // procedure, rather than through GetMessage. A native timer detects
+    // client geometry changes and invalidates the full DIB only on change.
+    let timer=Win32.timer(hwnd,1u64,50u32,0u64)
+    if timer==0u64 {
+        let _=Win32.destroy(hwnd)
+        return false
+    }
+    let rect=Vec.filled<i32>(4u64,0i32)
+    let last_w=0i32
+    let last_h=0i32
     let _=Win32.show(hwnd,5i32)
     let _=Win32.invalidate(hwnd,0u64,0i32)
     let msg=Vec.filled<u64>(8u64,0u64)
@@ -84,6 +97,16 @@ fn run_window(dib:[u8])->bool needs {Win32} {
                 ok=false
                 break
             }
+        } else if msg[0]==hwnd && id==0x0113u32 {
+            if Win32.client_rect(hwnd,mut rect.items.slice_mut(0u64,4u64))==0i32 {
+                ok=false
+                break
+            }
+            if rect[2]!=last_w || rect[3]!=last_h {
+                last_w=rect[2]
+                last_h=rect[3]
+                let _=Win32.invalidate(hwnd,0u64,0i32)
+            }
         } else {
             let _=Win32.translate(msg)
             let _=Win32.dispatch(msg)
@@ -93,6 +116,7 @@ fn run_window(dib:[u8])->bool needs {Win32} {
             }
         }
     }
+    let _=Win32.kill_timer(hwnd,timer)
     let destroyed=Win32.destroy(hwnd)
     ok && destroyed!=0i32
 }
