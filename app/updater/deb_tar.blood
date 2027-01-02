@@ -146,10 +146,69 @@ fn deb_payload_engine(raw:[u8],tag:str,commit:str)->Option<str> {
     if engine.len()==41u64 && engine.ends_with("\n") && hemato.updates.valid_hex(engine.trim(),40u64) {.Some(engine)} else {.None}
 }
 
+/// Only ordinary control fields produced by our payload builder are
+/// allowed. Conflicts/Replaces/Breaks/Essential/Pre-Depends and other
+/// package-manager directives could alter unrelated installed packages.
+fn control_fields_valid(raw:str)->bool {
+    if raw.len()==0u64 || raw.len()>16384u64 {return false}
+    for byte in std.bytes.of_str(raw) {
+        if byte!=10u8 && (byte<32u8 || byte>126u8) {return false}
+    }
+    let allowed:Vec<str>=["Package","Version","Architecture","Maintainer","Description","Section","Priority","Depends","Homepage"]
+    let seen:Vec<str>=[]
+    let previous=""
+    let ended=false
+    for line in raw.lines() {
+        if line.len()==0u64 {ended=true;continue}
+        if ended {return false}
+        if line.starts_with(" ") {
+            if previous!="Description" {return false}
+            continue
+        }
+        let at=try {line.find(":")?} catch {_=>return false}
+        let key=line[0u64..at].clone()
+        let value=line[at+1u64..line.len()].trim()
+        if !allowed.contains(key) || seen.contains(key) || value.len()==0u64 {return false}
+        if key=="Section" && value!="web" || key=="Priority" && value!="optional" ||
+            key=="Homepage" && value!="https://github.com/melkyfb/HematoBrowser" {return false}
+        if key=="Depends" {
+            let prefix="bash, coreutils, curl, ca-certificates, gzip, util-linux, libc6 (>= "
+            let suffix="), libx11-6"
+            if !value.starts_with(prefix) || !value.ends_with(suffix) {return false}
+            let version=value[prefix.len()..value.len()-suffix.len()].clone()
+            if version.len()<3u64 || version.len()>20u64 {return false}
+            let parts=version.split(".")
+            if parts.len()!=2u64 && parts.len()!=3u64 {return false}
+            for part in parts {
+                if part.len()==0u64 {return false}
+                for byte in std.bytes.of_str(part) {if byte<48u8 || byte>57u8 {return false}}
+            }
+        }
+        seen.push(key.clone())
+        previous=key
+    }
+    seen.contains("Package") && seen.contains("Version") && seen.contains("Architecture") &&
+        seen.contains("Maintainer") && seen.contains("Description")
+}
+
 fn deb_control_valid(raw:[u8])->bool {
     let .Some(entries)=deb_tar_entries(raw,true) else {return false}
-    for e in entries {if e.name=="./control" && (e.kind==48u8 || e.kind==0u8) && e.size>0u64 {return true}}
+    for e in entries {
+        if e.name=="./control" && (e.kind==48u8 || e.kind==0u8) && e.size>0u64 && e.size<=16384u64 {
+            let .Ok(text)=try std.text.from_utf8_slice(raw[e.offset..e.offset+e.size]) else {return false}
+            return control_fields_valid(text)
+        }
+    }
     false
+}
+
+test "DEB control permits ordinary package fields but rejects cross-package directives" {
+    let good="Package: hemato-browser\nVersion: 0.1.0~alpha.2\nArchitecture: amd64\nMaintainer: Example\nDescription: Laboratory\n"
+    assert control_fields_valid(good)
+    assert !control_fields_valid("${good}Replaces: unrelated\n")
+    assert !control_fields_valid("${good}Essential: yes\n")
+    assert !control_fields_valid("${good}Package: duplicate\n")
+    assert !control_fields_valid("${good}Depends: arbitrary\n")
 }
 
 

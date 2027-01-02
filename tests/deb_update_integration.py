@@ -62,6 +62,8 @@ def package(work, alpha, *, name="hemato-browser", arch="amd64", stamp=None, bad
         postinst = root / "DEBIAN/postinst"
         postinst.write_text("#!/bin/sh\nexit 99\n")
         postinst.chmod(0o755)
+    elif bad == "replaces":
+        with (root/"DEBIAN/control").open("a") as control: control.write("Replaces: unrelated-package\n")
     elif bad == "path":
         etc = root / "etc"
         etc.mkdir(mode=0o755)
@@ -101,7 +103,7 @@ with tempfile.TemporaryDirectory(prefix="hemato-deb-namespace-") as tmp:
     wrong_name = package(work, 2, name="different-browser")
     wrong_stamp = package(work, 2, stamp="v0.1.0-alpha.9")
     wrong_arch = package(work, 2, arch="all")
-    invalid_layouts = [package(work,2,bad=kind) for kind in ("script","path","link","writable","missing-binary","nonexecutable","missing-alias","shared-dir-mode")]
+    invalid_layouts = [package(work,2,bad=kind) for kind in ("script","replaces","path","link","writable","missing-binary","nonexecutable","missing-alias","shared-dir-mode")]
     inspect_file = work / "candidate.deb"
     inspect_file.write_bytes(candidate)
     preflight = subprocess.run([UPDATER, "--inspect-deb", inspect_file, TAG, COMMIT], capture_output=True)
