@@ -1,15 +1,41 @@
 # Distribution and automatic update architecture
 
-**Status: opt-in authenticated Linux portable activation plus advisory
-discovery.** The native Update panel (Ctrl+Shift+U) checks the installed
+**Status: opt-in authenticated Linux portable activation, explicit authorized
+DEB upgrades, and advisory discovery.** The native Update panel (Ctrl+Shift+U) checks the installed
 channel and offers Enable auto / Disable auto when launched from a managed
 per-user BIN installation. Enabling automatic updates checks on the next
-launch; it never replaces the executable of a running browser. Linux
-DEB/RPM, manually extracted archives, and Windows remain advisory/manual.
-There is no privileged background updater or package-manager enrolment.
-Other package formats are unsigned. GitHub releases are the distribution origin. Tagged workflow releases now
-attach GitHub/Sigstore build provenance for the validated Linux archive
-(and portable BIN); SHA-256 alone is not publisher authentication.
+launch; it never replaces the executable of a running browser. Eligible
+package-managed Linux amd64 DEB installations can explicitly select Install DEB
+and authorize the system package upgrade. RPM, manually extracted archives,
+and Windows remain advisory/manual. There is no privileged background updater,
+silent elevation or package-manager enrollment. GitHub releases are the
+origin; tagged workflow releases now attach GitHub/Sigstore build provenance
+for the validated Linux archive, portable BIN and DEB. SHA-256 alone is not
+publisher authentication; RPM and Windows packages are not attested by this
+bundle.
+
+## Explicit authenticated DEB updates
+
+The installed native Linux launcher must identify a real `hemato-browser`
+amd64 dpkg installation under root-owned `/opt/hemato-browser`, with matching
+installed version and available polkit launcher. Click **Update**, then
+**Install DEB** to explicitly request the eligible newest same-channel official
+release. This requires a trusted administrator-installed `/usr/bin/gh` version
+2.102 or later and a graphical OS authorization agent. The worker verifies
+exact DEB, checksum and publisher provenance before requesting system
+administrator approval through the fixed `pkexec` handoff. The elevated
+worker independently verifies the bounded private bytes, package layout,
+installed version and source identity, then invokes fixed `dpkg` without
+automatic dependency enrollment or downgrade. Restart after success. The
+package manager remains responsible for transaction semantics; the portable
+rollback mechanism does not apply. Older releases without DEB-specific
+provenance, incompatible verifier or missing/cancelled authorization fail
+closed. No silent sudo, automatic DEB activation or APT repository enrollment.
+
+Actual native X11 action, hostile package fixtures and a real isolated dpkg
+upgrade to the official signed alpha24 DEB passed. Real desktop polkit
+interaction remains unverified; no live user installation was performed.
+See [DEB updates](DEB_UPDATES.md) for privilege and validation boundaries.
 
 ## Managed portable installation and trusted update policy
 
@@ -124,13 +150,13 @@ supply-chain audit remain necessary.
 - The CLI diagnostic `hemato-browser --check-updates` uses the same
   locally supplied `HEMATO_INSTALLED_VERSION` as the launcher. Missing or
   invalid versions fail closed. No downloads, checksum comparison,
-  extraction, package manager invocation or installation occur. Users
-  must manually obtain and verify the artifacts at the
+  extraction, package manager invocation or installation occur in this
+  diagnostic. Manual downloads remain available at the
   [official release page](https://github.com/melkyfb/HematoBrowser/releases).
 - Advisory metadata alone is never installation authorization. The
-  separate managed portable worker enforces the authenticated provenance
-  and staging gates above. Windows activation and signed package-manager
-  updates remain future work.
+  separate managed portable and explicit DEB workers enforce the
+  authenticated provenance and staging gates above. APT/DNF repository
+  enrollment, RPM and Windows activation remain future work.
 
 ## Decisions
 
@@ -166,7 +192,7 @@ supply-chain audit remain necessary.
 
 | Format | Proposed update route after signing is ready |
 | --- | --- |
-| DEB | Signed APT repository metadata/keys, immutable package versions and normal APT upgrade. Provide an explicit repository enrollment command; no automatic key download/trust. |
+| DEB | Implemented explicit authenticated DEB upgrade via normal OS administrator approval and fixed dpkg; signed APT repository enrollment remains future work. |
 | RPM | Signed RPM and DNF repository metadata with an explicitly installed trusted key and normal DNF upgrade. Verify support on target distributions independently. |
 | Portable BIN | Implemented for new managed installations: verified archive provenance + SHA-256, private staging, native extraction and smoke test, atomic active/previous/highest state, explicit opt-in and rollback. |
 | Windows MSI/EXE | Authenticode-sign MSI, bootstrapper and executable payloads. Verify publisher, signed manifest, channel and version. Hand the locally verified MSI/EXE to Windows Installer with the normal consent/UAC boundary. Use rollback and versioned stable upgrade identities, with no hidden elevation. |
@@ -196,7 +222,8 @@ bootstrap and verified automatic update hand-off remain future work.
    explicit installation, with consent rules and recovery clearly visible.
 
 The first portable authenticity, private staging and atomic activation
-gates are implemented. DEB/RPM and Windows remain manual until their
-platform trust/activation and recovery gates pass. Historical releases
-without provenance and installations without a supported trusted GitHub
-CLI remain ineligible for automatic activation.
+gates are implemented, as is explicit DEB upgrade with authenticated private
+staging and independent privileged verification. RPM, APT/DNF repository
+updates and Windows activation remain future work. Historical releases without
+the exact artifact's provenance and installations without a supported trusted
+GitHub CLI remain ineligible for authenticated update execution.

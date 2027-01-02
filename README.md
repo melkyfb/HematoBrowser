@@ -180,9 +180,14 @@ headless MSI/offline EXE formats to subsequent verified releases. See [distribut
 is a production web browser; Windows has no general browsing GUI or renderer sandbox yet.
 New managed per-user Linux BIN installs can explicitly opt in to authenticated
 portable updates on the next launch, using validated GitHub build provenance,
-private staging and rollback. DEB/RPM, older/unmanaged archives and Windows
-remain manual/advisory. Historical unsigned releases are refused for
-automatic activation. See the [update architecture](docs/UPDATES.md).
+private staging and rollback. Eligible package-managed Linux amd64 DEB installs
+also offer **Update → Install DEB**, authenticating the official package before
+an explicit system administrator approval. This requires trusted system GitHub
+CLI 2.102 or later and a graphical polkit agent; no automatic DEB activation,
+APT enrollment or portable-style system rollback. RPM, older/unmanaged archives
+and Windows remain manual/advisory. Historical releases without the exact
+artifact's provenance are refused. See [update architecture](docs/UPDATES.md)
+and [authenticated DEB updates](docs/DEB_UPDATES.md).
 
 ## Build and test
 
@@ -334,6 +339,10 @@ The preview starts with two independently owned renderer views of the same suppl
 Each tab keeps its own validated surface and scroll offset. **Ctrl+R** reloads the selected view when idle; **Escape** cancels only its pending load or input. A bounded cooperative fleet polls hidden and visible views, so a stalled input in one does not block peers; hidden completion cannot replace selected pixels or reach a reused slot. The preview drops positional clicks or wheel actions during a pending operation and does not interleave reload/input within one tab (the original single-view mode continues to support both).
 
 The **Sleep tab N** button (or **Ctrl+Shift+S**) targets the next occupied, inactive slot in tab order. It suspends the named target only if idle and validated, never silently skips a busy tab or discards the active one. The renderer is reaped, not merely hidden; its last verified pixmap is presentation-only. A purple numbered **Sleeping** header remains in its slot. Select it (or Ctrl+R when selected) to restore the original trusted HTML with a fresh generation, saved viewport and clamped scroll. Escape cancels a selected restoration; failure retains the sleeping snapshot. Closing the last view or the window consumes all workers.
+
+The fleet enforces an explicit default **four owned-renderer worker budget** (not a memory limit). Start with an optional final integer `1`–`8` to choose a different ceiling, for example `./bin/hemato-browser --embedded-local-tabs "$PWD/bin/hemato-session-renderer" 2 < examples/embedded-local.html`. New tabs, replacements and restores each need one additional renderer handle. When the budget is full, the attempted tab is amber **Budget full**, the title explains how to sleep or close another tab and retry with **Ctrl+R**, and the live worker meter reflects actual engine-owned handles. The previous committed frame remains usable on denied replacement; historical parked pixels are inert. There is no automatic queue or eviction. Idle reload, resume, suspend and close use exact BEF frame/observation guards; explicit close of a busy tab deliberately cancels only that identity.
+
+![Actual native four-worker fleet with a refused replacement and retained committed page](docs/screenshots/bef-worker-budget.png)
 
 This is a Linux X11 trusted-local laboratory, not public-web product tabs, arbitrary URL or file navigation, remote scripts, credentials, persistent sessions, automatic tab eviction or Windows fleet UI.
 

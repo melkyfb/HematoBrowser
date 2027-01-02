@@ -957,12 +957,14 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys
         std.sys.Stdio.eprintln(check_release(std.sys.Env.var("HEMATO_INSTALLED_VERSION")??""))
         return 0u8
     }
-    if args.len()==2u64 && (args[0]=="--embedded-local-ui" || args[0]=="--embedded-local-tabs") {
+    if (args.len()==2u64 && args[0]=="--embedded-local-ui") || ((args.len()==2u64 || args.len()==3u64) && args[0]=="--embedded-local-tabs") {
+        let limit=if args.len()==3u64 {try {std.num.parse_u64(args[2])?} catch {_=>{std.sys.Stdio.eprintln("Worker budget must be an integer from 1 to 8");return 1u8}}} else {FLEET_DEFAULT_WORKERS}
+        if limit<1u64 || limit>FLEET_TAB_CAPACITY*2u64 {std.sys.Stdio.eprintln("Worker budget must be an integer from 1 to 8");return 1u8}
         let renderer=args[1].clone()
         if !renderer.starts_with("/") || renderer.len()>4096u64 {return 1u8}
         let data=try {std.sys.Stdio.read_all_bytes(bloodium.embed.MAX_HTML_BYTES)?} catch {std.sys.IoError{..}=>return 2u8}
         let html=try {data.to_str()?} catch {std.Malformed{..}=>return 2u8}
-        return provide {X11} {if args[0]=="--embedded-local-tabs" {run_embedded_tabs(renderer,html)} else {run_embedded(renderer,html)}}
+        return provide {X11} {if args[0]=="--embedded-local-tabs" {run_embedded_tabs(renderer,html,limit)} else {run_embedded(renderer,html)}}
     }
     if args.len()==3u64 && (args[0]=="--experimental-web-ui" || args[0]=="--responsive-web-ui") {
         let renderer=args[1].clone()
@@ -1002,7 +1004,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys
         return if ok { 0u8 } else { 3u8 }
     }
     if args.len() != 1u64 || args[0] != "--trusted-local-rgba" {
-        std.sys.Stdio.eprintln("usage: hemato-browser --responsive-web-ui or --experimental-web-ui /absolute/session-renderer /absolute/network OR --embedded-local-ui or --embedded-local-tabs /absolute/session-renderer < trusted-fixture.html OR --trusted-session-ui /absolute/session-renderer OR --trusted-local-ui /absolute/renderer [--script] < demo.html OR --trusted-local-rgba < pixels.rgba")
+        std.sys.Stdio.eprintln("usage: hemato-browser --responsive-web-ui or --experimental-web-ui /absolute/session-renderer /absolute/network OR --embedded-local-ui /absolute/session-renderer OR --embedded-local-tabs /absolute/session-renderer [worker-limit 1..8] < trusted-fixture.html OR --trusted-session-ui /absolute/session-renderer OR --trusted-local-ui /absolute/renderer [--script] < demo.html OR --trusted-local-rgba < pixels.rgba")
         return 1u8
     }
     let size = bloodium.ipc.MAX_RASTER_BYTES

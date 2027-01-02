@@ -297,3 +297,14 @@ or its renderer. See [UPDATES.md](UPDATES.md) for the manual installation
 boundary and signing prerequisites.
 
 The host also has a separate [native Windows static preview](WINDOWS_PREVIEW.md) using the same pinned Bloodium engine, intentionally limited to a built-in trusted fixture. The Win32 platform adapter remains outside the engine; Windows browsing and renderer containment are not enabled by this demonstration.
+
+
+### BEF host admission policy
+
+The native trusted-local tab host applies the engine's explicit per-call
+worker ceiling to all initial, replacement and restoration starts. The
+window derives owned-worker count from an immutable Fleet snapshot, uses
+exact current/parked token guards for document starts and exact observation
+guards for idle disposal. Distinct typed refusals are rendered without
+replaying input or bypassing the ceiling. The budget governs renderer handles
+owned by this local Fleet only, not CPU, RSS, process-wide or OS limits.
