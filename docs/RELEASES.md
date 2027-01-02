@@ -275,3 +275,13 @@ release gate checks notice isolation and three observable click paint states.
 The guarded four-slot host keeps its existing admission and lifecycle policy
 and does not yet consume navigation notices. No arbitrary destination, new
 script authority or remote JavaScript is enabled.
+
+
+### Trusted static bundles and initial DOM readiness
+
+Pins optional bounded in-memory resource bundles for trusted static BEF load
+/ resume and initial readiness/Window listener dispatch in the separate
+trusted classic-script laboratory. Native bundle validation and six readiness
+pixel samples are gated. The host still supplies plain trusted HTML and does
+not adopt bundle APIs; public remote JavaScript remains disabled. No filesystem,
+network, credential authority or full event-loop compatibility is added.
