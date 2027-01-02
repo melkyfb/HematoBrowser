@@ -290,13 +290,13 @@ Actual X11 chrome from a deterministic isolated integration fixture, without liv
 
 ## Pinned Bloodium rendering and embedding
 
-The current standalone engine pin includes initial inter-word `text-align: justify` for horizontal left-to-right soft-wrapped text. Final and explicit-break lines stay unstretched; full CSS Text conformance is not claimed.
+The current standalone engine pin includes initial inter-word `text-align: justify` for horizontal left-to-right soft-wrapped text. Final and explicit-break lines stay unstretched. Inherited CSS `word-spacing` now adjusts ASCII space advance for supported absolute and font-relative lengths, including signed lengths, without stretching glyph ink. Percentages and non-ASCII word separators are not yet supported; full CSS Text conformance is not claimed.
 
-Bloodium also exposes cooperative candidate loading for trusted-local embedded documents (begin, poll, cancel and close). The packaged engine integration suite exercises this API, including cancellation, timeout, malformed replies and independent committed sessions. HematoBrowser's native BEF preview now schedules cooperative trusted-fixture replacements in the X11 event loop. Initial validated startup and individual input dispatch still use the compatible synchronous API; persistent BEF tabs and general asynchronous renderer scheduling remain pending.
+Bloodium also exposes cooperative candidate loading for trusted-local embedded documents (begin, poll, cancel and close). The packaged engine integration suite exercises this API, including cancellation, timeout, malformed replies and independent committed sessions. HematoBrowser's native BEF preview now schedules cooperative trusted-fixture replacements in the X11 event loop. The pinned engine additionally supports cooperative click, absolute scroll and resize dispatch through begin/poll/cancel. The release suite exercises that API, but HematoBrowser still uses synchronous initial validated startup and individual input dispatch; persistent BEF tabs and general asynchronous renderer scheduling remain pending.
 
 ## Native BEF host preview
 
-HematoBrowser is the first application consumer of the pinned, independent [Bloodium Embedded Framework](https://github.com/melkyfb/Bloodium/blob/9dd72e75476ce5d71b48a8759becbec807ab2a0d/docs/EMBEDDED_FRAMEWORK.md). Open the trusted local fixture in an embedded X11 window, without the address bar or browser navigation:
+HematoBrowser is the first application consumer of the pinned, independent [Bloodium Embedded Framework](https://github.com/melkyfb/Bloodium/blob/e285a90e7a9def37a81fd70d10ac6308684bde60/docs/EMBEDDED_FRAMEWORK.md). Open the trusted local fixture in an embedded X11 window, without the address bar or browser navigation:
 
 ```sh
 build/hemato-browser --embedded-local-ui "$PWD/build/hemato-session-renderer" < examples/embedded-local.html

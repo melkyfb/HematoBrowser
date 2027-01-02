@@ -185,3 +185,6 @@ The current engine pin includes soft-wrap inter-word text justification and coop
 
 
 The native trusted-local BEF preview supports Ctrl+R cooperative reload and Escape cancellation. The prior verified document remains interactive while a replacement candidate polls, and a failed or cancelled candidate cannot replace it. Close reaps all owned renderer processes. The existing native GUI regression exercises actual child lifetimes, pending-input behavior, timeout and recovery.
+
+
+The next engine pin adds inherited and signed CSS word spacing plus cooperative BEF input dispatch. The Linux release gate includes the upstream input lifecycle test. HematoBrowser retains its synchronous individual input dispatch and cooperative trusted-local reload; the new input API is not yet used by the product UI.
