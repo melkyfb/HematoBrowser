@@ -27,6 +27,39 @@ jobs:
           persist-credentials: false
       - name: Install native build and GUI-test dependencies
         run: sudo apt-get update && sudo apt-get install -y clang lld libx11-dev xvfb xauth x11-utils rpm cpio desktop-file-utils binutils bubblewrap
+      - name: Verify isolated DEB fixture namespaces
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Ubuntu 24.04 hosted images can allow userns creation yet deny
+          # bwrap's RTM_NEWADDR while configuring loopback in its new netns.
+          # Restrict this tool-profile accommodation to ephemeral hosted CI;
+          # the real dpkg fixture still uses private user/mount/net namespaces.
+          probe() {
+            bwrap --unshare-user --uid 0 --gid 0 --unshare-net --die-with-parent \
+              --ro-bind / / --proc /proc -- /bin/sh -euc '
+                test "$(id -u)" = 0
+                test "$(readlink /proc/self/ns/user)" != "$1"
+                test "$(readlink /proc/self/ns/mnt)" != "$2"
+                test "$(readlink /proc/self/ns/net)" != "$3"
+                test "$(ip -o link show | wc -l)" = 1
+                ip -o link show | grep -q ": lo:"
+                test -z "$(ip route show)"
+              ' sh "$(readlink /proc/self/ns/user)" "$(readlink /proc/self/ns/mnt)" "$(readlink /proc/self/ns/net)"
+          }
+          if ! probe; then
+            test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+            # No global sysctl or host/product policy alteration. Only the
+            # dedicated bwrap executable receives the normal userns allowance.
+            sudo apparmor_parser -r <<'APPARMOR'
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+          }
+          APPARMOR
+            probe
+          fi
       - name: Download and verify pinned Blood toolchain
         shell: bash
         run: |
