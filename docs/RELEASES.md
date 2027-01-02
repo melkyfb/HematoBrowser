@@ -255,3 +255,13 @@ Optional guarded BEF load/resume starts reject stale and cross-view tokens
 before worker admission; the native fixture validates both denial and cleanup.
 The host retains existing load/resume policy and does not yet adopt the optional
 guards. This is not full CSS Grid or production browsing compatibility.
+
+
+### Named CSS Grid positions and observation-guarded disposal
+
+Pins bounded rectangular named grid areas and single-name placement alongside
+the existing concrete tracks. Native verification covers 22 pixel geometry
+samples. The optional BEF metadata-guarded suspend/close API refuses stale,
+cross-view and busy observations without mutation and reaps only the named
+view on success. The host continues using existing cooperative lifecycle
+policy; these additive APIs do not grant additional browser permissions.
