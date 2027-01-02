@@ -1,150 +1,27 @@
-/// Browser-owned release discovery. No page URL, credentials or executable
-/// launch can enter this path.
+/// Browser chrome delegates advisory discovery to the trusted host package.
 namespace app.browser
 
-const UPDATE_API:str="https://api.github.com/repos/melkyfb/HematoBrowser/releases?per_page=10"
-const RELEASE_BASE:str="https://github.com/melkyfb/HematoBrowser/releases"
-const UPDATE_MAX:u64=2097152u64
-const UPDATE_TIMEOUT:u64=6000000000u64
-
-@derive(std.Json)
-struct UpdateAsset {
-    name:str
-    browser_download_url:str
-}
-
-@derive(std.Json)
-struct UpdateRelease {
-    tag_name:str
-    draft:bool
-    prerelease:bool
-    html_url:str
-    assets:Vec<UpdateAsset>
-}
-
-fn version_component(raw:str,maximum:u64)->Option<u64> {
-    if raw.len()==0u64 || raw.len()>3u64 || (raw.len()>1u64 && raw[0u64..1u64]=="0") {return .None}
-    for c in std.bytes.of_str(raw) {if c<48u8 || c>57u8 {return .None}}
-    let n=try {std.num.parse_u64(raw)?} catch {_=>return .None}
-    if n>maximum {.None} else {.Some(n)}
-}
-
-// The package version converter supports the same bounded SemVer subset.
-// Stable ranks after all alpha.N with an equal version triple.
-fn version_rank(tag:str)->Option<u64> {
-    if tag.len()>28u64 || !tag.starts_with("v") {return .None}
-    let sections=tag[1u64..tag.len()].clone().split("-alpha.")
-    if sections.len()!=1u64 && sections.len()!=2u64 {return .None}
-    let components=sections[0u64].split(".")
-    if components.len()!=3u64 {return .None}
-    let .Some(major)=version_component(components[0u64],255u64) else {return .None}
-    let .Some(minor)=version_component(components[1u64],255u64) else {return .None}
-    let .Some(patch)=version_component(components[2u64],65u64) else {return .None}
-    let alpha=999u64
-    if sections.len()==2u64 {
-        let .Some(n)=version_component(sections[1u64],998u64) else {return .None}
-        alpha=n
-    }
-    if patch*1000u64+alpha>65535u64 {return .None}
-    .Some(major*256000000u64+minor*1000000u64+patch*1000u64+alpha)
-}
-
-fn parse_releases(raw:str)->Option<Vec<UpdateRelease>> {
-    if raw.len()>UPDATE_MAX {return .None}
-    let releases=try {std.json.decode<Vec<UpdateRelease>>(raw)?} catch {_=>return .None}
-    if releases.len()>10u64 {return .None}
-    .Some(releases)
-}
-
-fn release_candidate(installed:str,raw:str,alpha:bool)->Option<str> {
-    let .Some(current)=version_rank(installed) else {return .None}
-    if raw.len()>UPDATE_MAX {return .None}
-    let .Some(releases)=parse_releases(raw) else {return .None}
-    let highest=current
-    let choice:Option<str>=.None
-    for release in releases {
-        let tag=release.tag_name
-        let .Some(rank)=version_rank(tag) else {continue}
-        if rank<=highest || release.draft || release.prerelease!=tag.contains("-alpha.") || release.prerelease!=alpha {continue}
-        if release.html_url!="$RELEASE_BASE/tag/$tag" || release.assets.len()>64u64 {continue}
-        let binary=0u64
-        let digest=0u64
-        for asset in release.assets {
-            if asset.browser_download_url!="$RELEASE_BASE/download/$tag/${asset.name}" {continue}
-            if asset.name=="hemato-browser-linux-x86_64.tar.gz" {binary+=1u64}
-            else if asset.name=="hemato-browser-linux-x86_64.tar.gz.sha256" {digest+=1u64}
-        }
-        if binary==1u64 && digest==1u64 {highest=rank;choice=.Some(tag.clone())}
-    }
-    choice
-}
-
-// No shell, redirects, curl config, inherited proxy/CA environment, auth,
-// browser cookies, or arbitrary target. curl uses the OS CA trust store.
-// Capture a bounded reply with a process deadline and reap on every path.
 fn check_release(installed:str)->str needs {std.sys.Process,std.sys.Clock} {
-    if version_rank(installed).is_none() {return "Updates require a versioned installation"}
-    let alpha=installed.contains("-alpha.")
-    let cmd=std.sys.command("/usr/bin/curl")
-    cmd.args=["--disable","--silent","--show-error","--fail","--proto","=https","--max-redirs","0","--noproxy","*","--connect-timeout","3","--max-time","5","--max-filesize","2097152","--header","Accept: application/vnd.github+json","--write-out","\n%{http_code}",UPDATE_API]
+    hemato.updates.check_release(installed)
+}
+
+// This process-local value is set only by the installed portable launcher.
+// No address, page, script or rendered link supplies this path.
+fn portable_launcher()->Option<str> needs {std.sys.Env} {
+    let .Some(path)=std.sys.Env.var("HEMATO_PORTABLE_LAUNCHER") else {return .None}
+    if path.len()>4096u64 || !path.starts_with("/") || !path.ends_with("/run-browser.sh") || path.contains("/../") {return .None}
+    for c in std.bytes.of_str(path) {if c<32u8 {return .None}}
+    .Some(path)
+}
+
+fn configure_auto_update(enable:bool)->str needs {std.sys.Env,std.sys.Process,std.sys.Clock} {
+    let .Some(path)=portable_launcher() else {return "Update settings require a managed portable BIN install"}
+    let cmd=std.sys.command("/bin/bash")
+    // Argument vector, not shell interpolation. Run only the trusted installed
+    // launcher control; it changes the local opt-in flag, never installs while
+    // this browser is open.
+    cmd.args=[path,if enable {"--enable-auto-update"} else {"--disable-auto-update"}]
     cmd.env=.Some([])
-    cmd.timeout_ns=UPDATE_TIMEOUT
-    let options=std.sys.SpawnOptions.piped()
-    options.stderr=.Null
-    options.own_group=true
-    let child=try {std.sys.spawn_io(cmd,options)?} catch {_=>return "Update check failed: curl unavailable"}
-    child.close_stdin()
-    let started=std.sys.Clock.now()
-    let output=std.bytes.Bytes.new()
-    loop {
-        let elapsed=std.sys.Clock.now()-started
-        if elapsed>=UPDATE_TIMEOUT {child.abort();return "Update check failed: timeout"}
-        let count=try {child.read_stdout_within(mut output,UPDATE_TIMEOUT-elapsed)?} catch {_=>{child.abort();return "Update check failed: transport"}}
-        if output.len()>UPDATE_MAX {child.abort();return "Update check failed: response too large"}
-        if count==0u64 {break}
-    }
-    let remaining=UPDATE_TIMEOUT-std.num.min(UPDATE_TIMEOUT,std.sys.Clock.now()-started)
-    let result=try {child.wait_within(remaining)?} catch {_=>{child.abort();return "Update check failed: transport"}}
-    if !(result is .Some(std.sys.Exit.Code{code:0u8})) {child.abort();return "Update check failed: HTTPS or timeout"}
-    let status=try {child.wait()?} catch {_=>return "Update check failed: transport"}
-    if !(status is std.sys.Exit.Code{code:0u8}) {return "Update check failed: HTTPS"}
-    let response=try {output.to_str()?} catch {_=>return "Update check failed: invalid metadata"}
-    if !response.ends_with("\n200") {return "Update check failed: unexpected HTTP status"}
-    let raw=response[0u64..response.len()-4u64].clone()
-    if parse_releases(raw).is_none() {return "Update check failed: invalid metadata"}
-    if release_candidate(installed,raw,alpha) is .Some(tag) {return "Update available: $tag (manual install)"}
-    // Deliberately avoid claiming up-to-date on ambiguous or invalid metadata.
-    "No eligible newer release found"
-}
-
-fn update_fixture()->str {
-    "[{\"tag_name\":\"v0.1.0-alpha.10\",\"draft\":false,\"prerelease\":true,\"html_url\":\"https://github.com/melkyfb/HematoBrowser/releases/tag/v0.1.0-alpha.10\",\"assets\":[{\"name\":\"hemato-browser-linux-x86_64.tar.gz\",\"browser_download_url\":\"https://github.com/melkyfb/HematoBrowser/releases/download/v0.1.0-alpha.10/hemato-browser-linux-x86_64.tar.gz\"},{\"name\":\"hemato-browser-linux-x86_64.tar.gz.sha256\",\"browser_download_url\":\"https://github.com/melkyfb/HematoBrowser/releases/download/v0.1.0-alpha.10/hemato-browser-linux-x86_64.tar.gz.sha256\"}]}]"
-}
-
-test "newest eligible alpha requires exact repository release and Linux asset pair" {
-    let raw=update_fixture()
-    assert release_candidate("v0.1.0-alpha.9",raw,true)==.Some("v0.1.0-alpha.10")
-    assert release_candidate("v0.1.0-alpha.10",raw,true).is_none()
-    assert release_candidate("v0.1.0",raw,true).is_none()
-    assert release_candidate("v0.1.0-alpha.9",raw,false).is_none()
-}
-
-test "release metadata rejects wrong repository draft platform and malformed version" {
-    let raw=update_fixture()
-    assert release_candidate("v0.1.0-alpha.1",raw.replace("melkyfb/HematoBrowser","other/HematoBrowser"),true).is_none()
-    assert release_candidate("v0.1.0-alpha.1",raw.replace("linux-x86_64","windows-x86_64"),true).is_none()
-    assert release_candidate("v0.1.0-alpha.1",raw.replace("\"draft\":false","\"draft\":true"),true).is_none()
-    assert release_candidate("v0.1.0-alpha.1",raw.replace("alpha.10","alpha.010"),true).is_none()
-    assert release_candidate("v0.1.0-alpha.1",raw.replace("tar.gz.sha256","tar.gz.md5"),true).is_none()
-    assert parse_releases("not JSON").is_none()
-    assert version_rank("v0.01.0").is_none()
-    assert version_rank("v0.1.0-alpha.999").is_none()
-    assert (version_rank("v0.1.0")??0u64)>(version_rank("v0.1.0-alpha.998")??0u64)
-}
-
-test "oversized update metadata fails before JSON decoding" {
-    let bytes=Vec.filled(UPDATE_MAX+1u64,32u8)
-    let raw=try {std.text.from_utf8_slice(bytes.view_of())?} catch {_=>""}
-    assert raw.len()==UPDATE_MAX+1u64
-    assert parse_releases(raw).is_none()
+    if hemato.updates.capture(cmd,4096u64,3000000000u64).is_none() {return "Update setting failed"}
+    if enable {"Update setting: automatic verified updates enabled on restart"} else {"Update setting: automatic updates disabled"}
 }

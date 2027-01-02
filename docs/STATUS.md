@@ -650,6 +650,18 @@ An old-input completion may update only the still-current view before replacemen
 
 The native trusted gated-renderer regression verifies both completion orders, stale wheel discard, fresh-generation first click, malformed candidate and malformed old-input independence, Escape/Shift+Escape cancellation, and close cleanup. Previous real-document native reload/scroll/resize, queue and history/update tests remain part of the release gate.
 
+## Authenticated portable update activation
+
+Linux managed BIN installs can opt in from the native Update panel or
+launcher. On the next launch the native host updater discovers the newest
+same-channel release, binds the exact GitHub repository ID, release workflow,
+tag and commit through verified Sigstore build provenance, checks SHA-256,
+preflights and extracts a bounded private tar tree, and smoke-tests the
+candidate. The launcher atomically commits one active/previous/highest state,
+retains the prior version and supports explicit rollback. Historical unsigned
+releases, obsolete GitHub CLI, and package-manager installs fail closed for
+automatic installation. See [UPDATES.md](UPDATES.md).
+
 
 ## Bloodium break-spaces and bounded fleet pin
 

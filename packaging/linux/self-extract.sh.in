@@ -32,6 +32,8 @@ mkdir "$stage/contents"
 tar --no-same-owner --no-same-permissions -xzf "$stage/payload.tar.gz" -C "$stage/contents"
 test -x "$stage/contents/run-browser.sh"
 test -x "$stage/contents/bin/hemato-browser"
+printf 'hemato-portable-v1\n' > "$stage/contents/PORTABLE_MANAGED"
+chmod 0700 "$stage/contents"
 mv -T --no-clobber -- "$stage/contents" "$dest"
 [[ ! -e "$stage/contents" ]] || { echo "Destination appeared during installation: $dest" >&2; exit 1; }
 echo "Installed Bloodium laboratory at $dest"

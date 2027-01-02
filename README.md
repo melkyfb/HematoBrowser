@@ -177,9 +177,12 @@ The native distribution pipeline produces a Linux X11/XWayland laboratory
 archive and a Windows x86-64 headless-only archive after their independent CI
 checks pass. The installer pipeline adds Linux DEB/RPM/per-user BIN and Windows
 headless MSI/offline EXE formats to subsequent verified releases. See [distribution instructions](docs/RELEASES.md). The separate Windows [trusted GUI preview ZIP](docs/WINDOWS_PREVIEW.md) is generated only after its native window regression passes. No package
-is a production web browser; Windows has no GUI/sandbox implementation yet.
-Installers are unsigned laboratory artifacts. Automatic updates require the
-[signed update architecture](docs/UPDATES.md), not blind execution of a GitHub download.
+is a production web browser; Windows has no general browsing GUI or renderer sandbox yet.
+New managed per-user Linux BIN installs can explicitly opt in to authenticated
+portable updates on the next launch, using validated GitHub build provenance,
+private staging and rollback. DEB/RPM, older/unmanaged archives and Windows
+remain manual/advisory. Historical unsigned releases are refused for
+automatic activation. See the [update architecture](docs/UPDATES.md).
 
 ## Build and test
 
