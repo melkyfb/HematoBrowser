@@ -818,3 +818,34 @@ cleanup. Named gated workers show the fourth peer remains responsive while
 the third is stalled; closing/reopening the third reaps its old worker and
 cannot expose old red pixels or misroute fresh input. The original single-view
 preview, public HTTPS, authenticated updater and Windows modes are unchanged.
+
+
+## Bloodium object geometry and explicit worker-budget pin
+
+HematoBrowser pins standalone Bloodium main
+`1704c62ec0435d7f606c57d6c24b953a4946fa96`, containing PRs #18 and #19.
+For explicitly sized decoded image objects, the renderer implements the five
+basic object-fit modes and bounded one/two-axis keyword, length and percentage
+object-position. Paint applies concrete object dimensions relative to the
+content box without changing surrounding layout, and clips to the box
+including the existing uniform radius. The native BLS2 PNG fixture verifies
+21 color/geometry samples; an optional Firefox reference exercises the same
+samples. Responsive source selection, complex positioning, full intrinsic
+sizing and improved resampling remain pending. No extra network/resource
+authority is granted by this paint feature.
+
+The [BEF worker-budget API](https://github.com/melkyfb/Bloodium/blob/1704c62ec0435d7f606c57d6c24b953a4946fa96/docs/BEF_WORKER_BUDGET.md)
+adds explicit per-call load/resume admission against current fleet-owned
+worker handles (0 through twice logical capacity), with typed InvalidBudget,
+BudgetFull and existing BeginLoad outcomes. A denial consumes no generation,
+retains verified frames and suspended snapshots, and never evicts another
+view automatically. It is not a global process or memory ceiling.
+The Linux release harness now gates both upstream native object-fit/reference
+geometry and worker-budget fixtures alongside existing fleet, snapshot,
+suspend, input and interleaving tests.
+
+The native four-slot trusted-local host still uses the ordinary cooperative
+load/resume APIs and logical view limit; configurable worker-budget admission
+requires host policy and UI denial handling and is not adopted in this pin.
+The actual four-tab screenshot, public static HTTPS restrictions,
+authenticated updater and Windows preview remain unchanged.
