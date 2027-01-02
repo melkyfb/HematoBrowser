@@ -288,9 +288,15 @@ In the experimental HTTPS window, Ctrl+H or **List → History** opens the activ
 
 Actual X11 chrome from a deterministic isolated integration fixture, without live network access.
 
+## Pinned Bloodium rendering and embedding
+
+The current standalone engine pin includes initial inter-word `text-align: justify` for horizontal left-to-right soft-wrapped text. Final and explicit-break lines stay unstretched; full CSS Text conformance is not claimed.
+
+Bloodium also exposes cooperative candidate loading for trusted-local embedded documents (begin, poll, cancel and close). The packaged engine integration suite exercises this API, including cancellation, timeout, malformed replies and independent committed sessions. HematoBrowser's native BEF preview still uses the compatible synchronous load and dispatch API; the product does not yet schedule cooperative BEF loads or preserve persistent BEF tabs.
+
 ## Native BEF host preview
 
-HematoBrowser is the first application consumer of the pinned, independent [Bloodium Embedded Framework](https://github.com/melkyfb/Bloodium/blob/2747f2afd60b90ec4946837d05f56602fee32194/docs/EMBEDDED_FRAMEWORK.md). Open the trusted local fixture in an embedded X11 window, without the address bar or browser navigation:
+HematoBrowser is the first application consumer of the pinned, independent [Bloodium Embedded Framework](https://github.com/melkyfb/Bloodium/blob/9dd72e75476ce5d71b48a8759becbec807ab2a0d/docs/EMBEDDED_FRAMEWORK.md). Open the trusted local fixture in an embedded X11 window, without the address bar or browser navigation:
 
 ```sh
 build/hemato-browser --embedded-local-ui "$PWD/build/hemato-session-renderer" < examples/embedded-local.html
