@@ -860,7 +860,7 @@ The optional BEF guarded replacement/resume APIs require an exact current or par
 
 ## Named Grid areas and observation-guarded disposal pin
 
-The current host pins standalone Bloodium main `10031819b1ba19de82fd34fad261fa4bea80a81e`, incorporating PRs #22 and #23. Rectangular quoted grid templates and single-name grid-area support reserved sparse positions, overlapping explicit items, empty cells and multi-row spans within the engine's 8x8 template, eight names and 24-byte name bounds. The native fixture checks 22 exact pixel samples; isolated Firefox comparison is optional and not a product dependency. Named lines, numeric area shorthand, mixed numeric overrides, full intrinsic sizing and definite row tracks remain pending.
+The previous host integration pinned standalone Bloodium main `10031819b1ba19de82fd34fad261fa4bea80a81e`, incorporating PRs #22 and #23. Rectangular quoted grid templates and single-name grid-area support reserved sparse positions, overlapping explicit items, empty cells and multi-row spans within the engine's 8x8 template, eight names and 24-byte name bounds. The native fixture checks 22 exact pixel samples; isolated Firefox comparison is optional and not a product dependency. Named lines, numeric area shorthand, mixed numeric overrides, full intrinsic sizing and definite row tracks remain pending.
 
 Optional metadata-guarded suspend/close refuses incompatible, changed, cross-view and busy observations before mutating, polling or retiring any worker. Successful disposal retires only the named view; the guarded close also supports quiescent parked, lost and never-loaded views. Equality compares observable metadata, not process liveness or authentication. The native disposal and named-area suites are mandatory Linux release gates. The existing host does not adopt the optional guarded disposal API; tab capacity, browser and updater policies remain unchanged by this engine pin.
 
@@ -883,3 +883,10 @@ workers. Native fixture tests cover the default 4-worker reload refusal,
 2-worker initial/restore refusal, no-eviction PID continuity, pixels,
 manual retry and selective reaping. This is not a global resource/memory
 limit, automatic tab sleeping, public HTTPS integration or Windows fleet UI.
+
+
+## Typed local navigation notices and trusted DOM event phases pin
+
+The current host pins standalone Bloodium main `0fff503d3e62d0789acefac19a4f328ef4a7d3ff`, incorporating PRs #24 and #25. Optional BEF typed navigation notices provide Home, Demo or Blocked for one exact, quiescent committed frame; peek is read-only, take consumes once, and stale, busy, parked or cross-view requests fail closed. No arbitrary URL is returned, no destination is automatically executed and the existing host does not yet consume the notice. Native notice regressions cover peer isolation, stale tokens, blocked destinations, lifecycle and reaping.
+
+In the explicitly trusted local script laboratory, document/element click dispatch supports capture/target/bubble, once/passive, capture-keyed identity/removal, propagation stops, stable snapshots and immutable original ancestor paths, with registration/dispatch/nesting/path and script-budget caps. Native persistent click fixtures and the optional isolated Firefox reference compare three paint states. The Linux release gate runs both new upstream suites. The four-slot host continues using default-four optional 1–8 worker-handle admission and scoped lifecycle guards; public HTTPS remains static with remote JavaScript disabled. This is not general DOM, ECMAScript or public-web compatibility.

@@ -265,3 +265,13 @@ samples. The optional BEF metadata-guarded suspend/close API refuses stale,
 cross-view and busy observations without mutation and reaps only the named
 view on success. The host continues using existing cooperative lifecycle
 policy; these additive APIs do not grant additional browser permissions.
+
+
+### Typed local navigation notices and trusted click dispatch
+
+Pins optional exact-frame Home/Demo/Blocked notices and bounded trusted-local
+document/element capture, target and bubble click phases. The native Linux
+release gate checks notice isolation and three observable click paint states.
+The guarded four-slot host keeps its existing admission and lifecycle policy
+and does not yet consume navigation notices. No arbitrary destination, new
+script authority or remote JavaScript is enabled.
