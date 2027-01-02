@@ -1363,10 +1363,12 @@ while True:
     if kind==1:frame(seq,epoch,'112233' if epoch==1 else 'ff0000')
     elif kind==6:
         w,h=x,y
-        if epoch>1:
-            (root/('resize-'+str(epoch))).write_text(f'{{pid}} {{w}} {{h}}')
+        fresh=epoch==1 and (root/'initial-pids').exists() and str(pid) not in (root/'initial-pids').read_text().split()
+        if epoch>1 or fresh:
+            name='new' if fresh else str(epoch)
+            (root/('resize-'+name)).write_text(f'{{pid}} {{w}} {{h}}')
             end=time.monotonic()+20
-            while not (root/('release-'+str(epoch))).exists():
+            while not (root/('release-'+name)).exists():
                 if time.monotonic()>end:sys.exit(1)
                 time.sleep(.01)
         frame(seq,epoch,'257733' if epoch==1 else '778899',True)
@@ -1377,6 +1379,7 @@ while True:
     try:
         until(p,lambda:len(child_ids(p))==2 and pixel(w,250,200)==0x112233,"viewport test initial pixels missing")
         old=set(child_ids(p))
+        (root/'initial-pids').write_text(' '.join(map(str,old)))
         resize(w,320,272)
         until(p,lambda:pixel(w,250,200)==0x257733,"initial viewport did not resize")
         time.sleep(.1);key(w,114,4)
@@ -1403,9 +1406,18 @@ while True:
         assert pixel(w,250,200)==0x257733
         (root/'release-4').touch()
         until(p,lambda:len(child_ids(p))==2 and finalpid in child_ids(p) and pixel(w,250,200)==0x778899,"final target not accepted")
+        peer_set=set(child_ids(p));time.sleep(.1);key(w,116,4)
+        until(p,lambda:(root/'resize-new').exists(),"fresh narrow view did not configure target")
+        newpid,ww,hh=map(int,(root/'resize-new').read_text().split())
+        assert (ww,hh)==(360,260)
+        assert set(child_ids(p))==peer_set|{newpid}
+        assert pixel(w,250,200)==0x0d1219, "unconfigured new-tab pixels exposed"
+        (root/'release-new').touch()
+        until(p,lambda:pixel(w,250,200)==0x257733,"fresh final target not accepted")
+        assert set(child_ids(p))==peer_set|{newpid}
         close(p,w)
-        for child in old|{pid,nextpid,finalpid}:reap_assert(child)
-        print("ok - fleet replacement retains previous native pixels until latest target; resize retargets candidate, Escape cancels")
+        for child in old|{pid,nextpid,finalpid,newpid}:reap_assert(child)
+        print("ok - fleet replacement retains previous native pixels until latest target; resize retargets candidate, Escape cancels; a fresh view hides unconfigured pixels")
     finally:
         if p.poll() is None:p.terminate()
         p.wait(timeout=5)
