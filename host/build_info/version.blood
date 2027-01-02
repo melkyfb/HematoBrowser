@@ -1,0 +1,30 @@
+/// Shared bounded release version ranking; no filesystem or network authority.
+namespace hemato.build_info
+
+fn version_component(raw:str,maximum:u64)->Option<u64> {
+    if raw.len()==0u64 || raw.len()>3u64 || (raw.len()>1u64 && raw[0u64..1u64]=="0") {return .None}
+    for c in std.bytes.of_str(raw) {if c<48u8 || c>57u8 {return .None}}
+    let n=try {std.num.parse_u64(raw)?} catch {_=>return .None}
+    if n>maximum {.None} else {.Some(n)}
+}
+
+// The package version converter supports the same bounded SemVer subset.
+// Stable ranks after all alpha.N with an equal version triple.
+pub fn version_rank(tag:str)->Option<u64> {
+    if tag.len()>28u64 || !tag.starts_with("v") {return .None}
+    let sections=tag[1u64..tag.len()].clone().split("-alpha.")
+    if sections.len()!=1u64 && sections.len()!=2u64 {return .None}
+    let components=sections[0u64].split(".")
+    if components.len()!=3u64 {return .None}
+    let .Some(major)=version_component(components[0u64],255u64) else {return .None}
+    let .Some(minor)=version_component(components[1u64],255u64) else {return .None}
+    let .Some(patch)=version_component(components[2u64],65u64) else {return .None}
+    let alpha=999u64
+    if sections.len()==2u64 {
+        let .Some(n)=version_component(sections[1u64],998u64) else {return .None}
+        alpha=n
+    }
+    if patch*1000u64+alpha>65535u64 {return .None}
+    .Some(major*256000000u64+minor*1000000u64+patch*1000u64+alpha)
+}
+

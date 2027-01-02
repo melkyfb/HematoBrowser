@@ -386,7 +386,7 @@ fn draw_history(d:u64,win:u64,gc:u64,width:u32,height:u32,n:Navigation,h:History
     }
 }
 
-fn redraw(d: u64, win: u64, gc: u64, surface:RasterSurface, interactive: bool, public:bool, width:u32,height:u32, nav: Navigation, editor: AddressEditor, status: str,tabs:Vec<BrowserTab>,active:u64,bookmarks:Bookmarks,history:HistoryPicker) needs { X11,std.sys.Env } {
+fn redraw(d: u64, win: u64, gc: u64, surface:RasterSurface, interactive: bool, public:bool, width:u32,height:u32, nav: Navigation, editor: AddressEditor, status: str,tabs:Vec<BrowserTab>,active:u64,bookmarks:Bookmarks,history:HistoryPicker,menu:MainMenu) needs { X11,std.sys.Env } {
     let top=if public {PUBLIC_CHROME_HEIGHT} else if interactive {CHROME_HEIGHT} else {0u32}
     if height>top {
         let visible_w=std.num.min(surface.width,width)
@@ -401,7 +401,7 @@ fn redraw(d: u64, win: u64, gc: u64, surface:RasterSurface, interactive: bool, p
         }
         let _=X11.copy_area(d,surface.backing,win,gc,0i32,0i32,visible_w,visible_h,0i32,top.to_i32())
     }
-    if public {public_chrome(d,win,gc,width,editor,status,nav,tabs,active,bookmarks);draw_bookmarks(d,win,gc,width,height,bookmarks);draw_history(d,win,gc,width,height,nav,history);if !bookmarks.opened && !history.opened {draw_update_notice(d,win,gc,width,height,status)}}
+    if public {public_chrome(d,win,gc,width,editor,status,nav,tabs,active,bookmarks);draw_bookmarks(d,win,gc,width,height,bookmarks);draw_history(d,win,gc,width,height,nav,history);if !bookmarks.opened && !history.opened && menu.panel==0u64 {draw_update_notice(d,win,gc,width,height,status)};draw_main_menu(d,win,gc,width,height,menu)}
     else if interactive { chrome(d, win, gc, editor, status, nav) }
     let _ = X11.flush(d)
 }
@@ -478,7 +478,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
     let height=if interactive {HEIGHT+top} else {HEIGHT}
     let win = X11.create(d, X11.root(d, screen), 0i32, 0i32, width, height, 0u32, 0u64, 0xffffffu64)
     if win == 0u64 { return false }
-    let _ = if network.len()>0u64 {X11.title(d,win,c"HematoBrowser - Bloodium HTTPS laboratory")} else if interactive { X11.title(d, win, c"HematoBrowser - Bloodium local navigation") } else { X11.title(d, win, c"HematoBrowser - Bloodium local preview") }
+    window_title(d,win,if public {"HematoBrowser - Bloodium HTTPS laboratory"} else if interactive {"HematoBrowser - Bloodium local navigation"} else {"HematoBrowser - Bloodium local preview"})
     let wm_protocols = X11.atom(d, c"WM_PROTOCOLS", 0i32)
     let wm_delete = X11.atom(d, c"WM_DELETE_WINDOW", 0i32)
     let atom = wm_delete
@@ -508,6 +508,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
     let active=0u64
     let bookmarks=empty_bookmarks()
     let history=closed_history()
+    let menu=closed_menu()
     let pending:Option<PendingNavigation>=.None
     let burst=0u32
     let resize_needed=false
@@ -526,7 +527,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                         scroll=frame.scroll;max_scroll=frame.max_scroll
                     } else {close_live(mut live);status="Viewport allocation failed"}
                 } else {status="Reload to restore renderer"}
-                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history)
+                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history,menu)
             }
         }
         // XPending services local input and expose events before polling a
@@ -571,7 +572,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                 }
             }
             editor=address_editor(address(current_page(nav)))
-            redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history)
+            redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history,menu)
             continue
         }
         // Drain native input before painting another step. Several queued
@@ -585,7 +586,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
             } else if budget==0u64 {
                 scroll_steps=0u64
                 status="Reload to restore renderer"
-                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history)
+                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history,menu)
             } else {
                 // Preserve the existing per-document message cap. As it
                 // approaches, skip intermediate animation rather than consume
@@ -605,7 +606,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                         status=""
                     } else {close_live(mut live);status="Viewport allocation failed";scroll_steps=0u64}
                 } else {status="Reload to restore renderer";scroll_steps=0u64}
-                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history)
+                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history,menu)
                 continue
             }
         }
@@ -620,11 +621,11 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                 width=next_w
                 height=next_h
                 resize_needed=true
-                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history)
+                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history,menu)
             }
         }
         if kind == 12u64 {
-            redraw(d, win, gc, surface, interactive,public,width,height, nav, editor, status,tabs,active,bookmarks,history)
+            redraw(d, win, gc, surface, interactive,public,width,height, nav, editor, status,tabs,active,bookmarks,history,menu)
         }
         if kind == 33u64 && event[4] == win && event[5] == wm_protocols && (event[6] & 0xffffffffu64) == 32u64 && event[7] == wm_delete {
             let _ = X11.destroy(d, win)
@@ -639,7 +640,16 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
         if kind == 4u64 && button == 1u64 {
             let x = event[8] & 0xffffffffu64
             let y = event[8] >> 32u64
-            if public && history.opened {
+            if public && menu_button(x,y,width) {
+                let opened=menu.panel==0u64
+                menu=MainMenu{panel:if opened {1u64} else {0u64},selected:0u64}
+                bookmarks.opened=false;history.opened=false
+                if opened {editor=address_editor(address(current_page(nav)))}
+            } else if public && menu.panel!=0u64 {
+                if menu.panel==1u64 {
+                    if menu_choose(mut menu,menu_hit(x,y,width,height)) {bookmarks.opened=true;bookmarks.selected=0u64}
+                } else {menu=closed_menu()}
+            } else if public && history.opened {
                 let panel_w=if width>=16u32 {std.num.min(width-16u32,560u32).to_u64()} else {0u64}
                 if panel_w>=240u64 && x>=panel_w-72u64 && x<panel_w+4u64 && y>=112u64 && y<132u64 {
                     bookmarks.opened=true;bookmarks.selected=0u64
@@ -672,7 +682,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
             } else if public && width>=340u32 && y>=82u64 && y<104u64 && x>=(width-190u32).to_u64() && x<(width-126u32).to_u64() {
                 cancel_pending(mut pending)
                 status="Checking updates..."
-                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history)
+                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history,menu)
                 status=check_release(std.sys.Env.var("HEMATO_INSTALLED_VERSION")??"")
             } else if public && width>=260u32 && y>=82u64 && y<104u64 && x>=(width-122u32).to_u64() {
                 if x<(width-66u32).to_u64() {status=bookmark_toggle(mut bookmarks,current_page(nav))}
@@ -728,7 +738,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
             }
         }
         if kind == 4u64 && session_mode && (button == 4u64 || button == 5u64) {
-            if public && (bookmarks.opened || history.opened || update_notice(status)) {continue}
+            if public && (bookmarks.opened || history.opened || menu.panel!=0u64 || update_notice(status)) {continue}
             let x = event[8] & 0xffffffffu64
             let y = event[8] >> 32u64
             if pending.is_none() && live.is_some() && x<width.to_u64() && y<height.to_u64() && x < surface.width.to_u64() && y >= top.to_u64() && y < top.to_u64() + surface.height.to_u64() {
@@ -743,7 +753,20 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
             let keysym = 0u64
             let n = X11.lookup(mut event.items.slice_mut(0u64, 24u64), mut buf.items.slice_mut(0u64, 16u64), 16i32, mut keysym, 0u64)
             let modifiers=event[10]&0xffffffffu64
-            if public && (modifiers&4u64)!=0u64 && (keysym==104u64 || keysym==72u64) {
+            if public && (modifiers&5u64)==5u64 && (keysym==109u64 || keysym==77u64) {
+                menu=MainMenu{panel:if menu.panel==0u64 {1u64} else {0u64},selected:0u64}
+                bookmarks.opened=false;history.opened=false
+                editor=address_editor(address(current_page(nav)))
+            } else if public && menu.panel!=0u64 {
+                if keysym==0xff1bu64 {menu=closed_menu()}
+                else if menu.panel==1u64 {
+                    if keysym==0xff52u64 {menu.selected=(menu.selected+2u64)%3u64}
+                    else if keysym==0xff54u64 {menu.selected=(menu.selected+1u64)%3u64}
+                    else if keysym==0xff0du64 {
+                        if menu_choose(mut menu,menu.selected+1u64) {bookmarks.opened=true;bookmarks.selected=0u64}
+                    }
+                }
+            } else if public && (modifiers&4u64)!=0u64 && (keysym==104u64 || keysym==72u64) {
                 bookmarks.opened=false
                 if history.opened {history.opened=false} else {
                     if pending.is_some() {cancel_pending(mut pending);status="Cancelled"}
@@ -770,7 +793,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
             else if public && (modifiers&5u64)==5u64 && (keysym==117u64 || keysym==85u64) {
                 cancel_pending(mut pending)
                 status="Checking updates..."
-                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history)
+                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history,menu)
                 status=check_release(std.sys.Env.var("HEMATO_INSTALLED_VERSION")??"")
             } else if public && (modifiers&4u64)!=0u64 && (keysym==100u64 || keysym==68u64) {
                 status=bookmark_toggle(mut bookmarks,current_page(nav))
@@ -903,7 +926,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
             }
             editor=address_editor(address(current_page(nav)))
         }
-        if kind == 2u64 || kind == 4u64 { redraw(d, win, gc, surface, interactive,public,width,height, nav, editor, status,tabs,active,bookmarks,history) }
+        if kind == 2u64 || kind == 4u64 { redraw(d, win, gc, surface, interactive,public,width,height, nav, editor, status,tabs,active,bookmarks,history,menu) }
 
     }
     if move pending is .Some(old) {

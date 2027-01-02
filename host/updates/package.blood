@@ -1,5 +1,6 @@
 Package {
     name: "hemato.updates"
     version: "0.1.0"
+    deps: [Dep { name: "hemato.build_info" }]
     caps: [.Process, .Clock]
 }

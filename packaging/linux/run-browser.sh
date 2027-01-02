@@ -146,4 +146,21 @@ export HEMATO_INSTALLED_VERSION=""
 if [[ -f "$active/INSTALLER_VERSION" ]]; then
     IFS= read -r HEMATO_INSTALLED_VERSION < "$active/INSTALLER_VERSION" || true
 fi
+# All About metadata belongs to the selected local archive, not a remote
+# latest-release query. A missing or malformed stamp is unavailable.
+export HEMATO_SOURCE_COMMIT="" HEMATO_SOURCE_BLOODIUM_COMMIT=""
+export HEMATO_CHANGE_1="" HEMATO_CHANGE_2="" HEMATO_CHANGE_3=""
+if [[ -f "$active/SOURCE_COMMIT" && ! -L "$active/SOURCE_COMMIT" ]]; then
+    IFS= read -r -n 41 HEMATO_SOURCE_COMMIT < "$active/SOURCE_COMMIT" || true
+fi
+if [[ -f "$active/SOURCE_BLOODIUM_COMMIT" && ! -L "$active/SOURCE_BLOODIUM_COMMIT" ]]; then
+    IFS= read -r -n 41 HEMATO_SOURCE_BLOODIUM_COMMIT < "$active/SOURCE_BLOODIUM_COMMIT" || true
+fi
+if [[ -f "$active/RELEASE_CHANGES" && ! -L "$active/RELEASE_CHANGES" ]]; then
+    {
+        IFS= read -r -n 181 HEMATO_CHANGE_1 || true
+        IFS= read -r -n 181 HEMATO_CHANGE_2 || true
+        IFS= read -r -n 181 HEMATO_CHANGE_3 || true
+    } < "$active/RELEASE_CHANGES"
+fi
 exec "$active/bin/hemato-browser" --responsive-web-ui "$active/bin/hemato-session-renderer" "$active/bin/hemato-network"

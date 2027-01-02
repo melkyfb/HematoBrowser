@@ -44,6 +44,11 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Windows preview unit regression failed' }
     & blood build --offline --release app.windows_browser.main -o $preview
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $preview)) { throw 'Native Windows preview build failed' }
+    if ($env:GITHUB_REF_TYPE -eq 'tag') {
+        & python scripts/installer-version.py $env:GITHUB_REF_NAME msi | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Invalid release version' }
+        Set-Content -Path (Join-Path $previewBundle 'INSTALLER_VERSION') -Value $env:GITHUB_REF_NAME -Encoding ascii
+    }
     & python -B tests/windows_native_preview.py $preview
     if ($LASTEXITCODE -ne 0) { throw 'Native Windows HWND preview regression failed' }
     Copy-Item docs/WINDOWS_PREVIEW.md (Join-Path $previewBundle 'WINDOWS_PREVIEW.md')
