@@ -68,6 +68,10 @@ The tests use the real native worker, real dpkg/dpkg-deb and a private
 package database in an unprivileged user/mount/network namespace. The test
 namespace's fixed GitHub API/verifier binaries are synthetic fixtures;
 they exercise rejection, replay, cleanup, receipt timeout, and package
-manager behavior without writing to the host. Real signed DEB publisher
-verification additionally requires a newly tagged release; previously
-published bundles cannot authenticate their DEB.
+manager behavior without writing to the host. The first genuine DEB provenance was published in alpha24; the reviewed
+native root worker independently verified that official signed artifact and
+upgraded a synthetic alpha23 package to the actual alpha24 DEB using real
+dpkg in a private user and mount namespace, checking exact source and engine
+stamps and native smoke. Older prior-tag bundles cannot authenticate their DEB.
+The actual graphical desktop polkit prompt remains unverified; no live user
+system installation was performed.

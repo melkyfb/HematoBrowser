@@ -31,9 +31,9 @@ def windows():
     return set(re.findall(r'(0x[0-9a-f]+) "' + re.escape(TITLE),
                           subprocess.check_output(["xwininfo", "-root", "-tree"], text=True)))
 
-def launch(renderer, fixture=FIXTURE, mode="--embedded-local-ui"):
+def launch(renderer, fixture=FIXTURE, mode="--embedded-local-ui", extra=()):
     before = windows()
-    p = subprocess.Popen([str(BROWSER), mode, str(renderer)],
+    p = subprocess.Popen([str(BROWSER), mode, str(renderer), *extra],
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     p.stdin.write(fixture)
     p.stdin.close()
@@ -953,6 +953,107 @@ while True:
         close(p,w)
         for worker in initial|{third,fourth,fresh}:reap_assert(worker)
         print("ok - gated third-view close/reuse retires old transport; fourth peer responsive and fresh slot never receives stale pixels/input")
+    finally:
+        if p.poll() is None:p.terminate()
+        p.wait(timeout=5)
+
+# A 4-worker admission ceiling refuses reload at capacity without evicting
+# an existing renderer or losing the last frame. Explicit suspension frees
+# exactly one worker; retry creates a fresh generation and reaps the old one.
+p,w=launch(RENDERER,mode="--embedded-local-tabs")
+try:
+    until(p,lambda:len(child_ids(p))==2 and pixel(w,250,200)==0x123456,"budget startup missing")
+    key(w,116,4)
+    until(p,lambda:len(child_ids(p))==3 and pixel(w,276,4)==0x31465a and pixel(w,250,200)==0x123456,"third budget view missing")
+    key(w,116,4)
+    until(p,lambda:len(child_ids(p))==4 and pixel(w,412,4)==0x31465a and pixel(w,250,200)==0x123456,"fourth budget view missing")
+    before=set(child_ids(p))
+    time.sleep(.1);click(w,250,200,5)
+    until(p,lambda:pixel(w,250,260)==0x456789,"budget fixture scroll failed")
+    key(w,114,4)
+    until(p,lambda:pixel(w,412,4)==0x634522,"budget denial not shown")
+    assert "Worker limit 4/4 reached. Sleep or close a tab; Ctrl+R retries." in window_title(w)
+    assert set(child_ids(p))==before, "denied reload replaced/evicted a worker"
+    assert pixel(w,250,260)==0x456789, "denied reload lost committed pixels"
+    click(w,250,200,4)
+    until(p,lambda:pixel(w,250,260)==0x123456,"denied reload disabled existing input")
+    key(w,115,5)
+    until(p,lambda:len(child_ids(p))==3 and pixel(w,4,4)==0x35304a,"explicit sleep did not free a worker")
+    parked=(before-set(child_ids(p))).pop();reap_assert(parked)
+    remaining=set(child_ids(p))
+    key(w,114,4)
+    until(p,lambda:len(child_ids(p))==3 and set(child_ids(p))!=remaining and pixel(w,412,4)==0x31465a,"explicit retry did not replace current worker")
+    old=(remaining-set(child_ids(p))).pop();reap_assert(old)
+    new=(set(child_ids(p))-remaining).pop()
+    assert pixel(w,250,200)==0x123456
+    key(w,49,4)
+    until(p,lambda:len(child_ids(p))==4 and pixel(w,4,4)==0x31465a,"guarded restore did not use freed capacity")
+    restored=(set(child_ids(p))-remaining-{new}).pop()
+    close(p,w)
+    for worker in before|{new,restored}:reap_assert(worker)
+    print("ok - native default worker budget refuses current reload without eviction, preserves input, guarded retry and restore reap exact workers")
+finally:
+    if p.poll() is None:p.terminate()
+    p.wait(timeout=5)
+
+# A smaller explicit cap preserves denied logical tabs and historical
+# parked frames. The host cannot acquire a worker until the user frees one.
+for invalid in ("0", "9", "not-a-number"):
+    result=subprocess.run([str(BROWSER),"--embedded-local-tabs",str(RENDERER),invalid],input=FIXTURE,capture_output=True,timeout=3)
+    assert result.returncode==1,(invalid,result.returncode)
+p,w=launch(RENDERER,mode="--embedded-local-tabs",extra=("2",))
+try:
+    until(p,lambda:len(child_ids(p))==2 and pixel(w,250,200)==0x123456,"custom budget startup missing")
+    before=set(child_ids(p))
+    key(w,116,4)
+    until(p,lambda:pixel(w,276,4)==0x634522 and "Worker limit 2/2" in window_title(w),"new logical view did not show typed denial")
+    assert set(child_ids(p))==before and pixel(w,250,200)==0x0d1219
+    key(w,115,5)
+    until(p,lambda:len(child_ids(p))==1 and pixel(w,4,4)==0x35304a,"explicit park did not free budget")
+    parked=(before-set(child_ids(p))).pop();reap_assert(parked)
+    key(w,114,4)
+    until(p,lambda:len(child_ids(p))==2 and pixel(w,276,4)==0x31465a and pixel(w,250,200)==0x123456,"denied initial load not retried")
+    first_new=(set(child_ids(p))-before).pop();owned=set(child_ids(p))
+    key(w,49,4)
+    until(p,lambda:pixel(w,4,4)==0x634522 and "Worker limit 2/2" in window_title(w),"parked restore denial not shown")
+    assert set(child_ids(p))==owned and pixel(w,250,200)==0x123456
+    click(w,20,200);time.sleep(.15)
+    assert set(child_ids(p))==owned, "parked cached frame accepted input"
+    key(w,115,5)
+    until(p,lambda:len(child_ids(p))==1 and pixel(w,140,4)==0x35304a,"peer not explicitly parked")
+    key(w,114,4)
+    until(p,lambda:len(child_ids(p))==2 and pixel(w,4,4)==0x31465a and pixel(w,250,200)==0x123456,"explicit guarded resume retry failed")
+    final=set(child_ids(p));close(p,w)
+    for worker in before|{first_new}|final:reap_assert(worker)
+    print("ok - explicit two-worker cap refuses initial and parked load, preserves historical pixels, retries only after manual park")
+finally:
+    if p.poll() is None:p.terminate()
+    p.wait(timeout=5)
+
+if os.environ.get("BEF_BUDGET_SCREENSHOT"):
+    fixture=(Path(__file__).resolve().parents[1]/"examples/embedded-local.html").read_bytes()
+    p,w=launch(RENDERER,fixture,mode="--embedded-local-tabs")
+    try:
+        until(p,lambda:len(child_ids(p))==2 and pixel(w,2,34)==0x101827,"budget screenshot startup missing")
+        key(w,116,4)
+        until(p,lambda:len(child_ids(p))==3 and pixel(w,276,4)==0x31465a and pixel(w,2,34)==0x101827,"third screenshot view missing")
+        key(w,116,4)
+        until(p,lambda:len(child_ids(p))==4 and pixel(w,412,4)==0x31465a and pixel(w,2,34)==0x101827,"fourth screenshot view missing")
+        key(w,114,4)
+        until(p,lambda:pixel(w,412,4)==0x634522 and "Worker limit 4/4" in window_title(w),"budget screenshot denial missing")
+        img=x.XGetImage(d,w,0,0,800,632,0xffffffff,2)
+        assert img
+        raw=bytearray()
+        for yy in range(632):
+            raw.append(0)
+            for xx in range(800):
+                rgb=x.XGetPixel(img,xx,yy)
+                raw.extend(((rgb>>16)&255,(rgb>>8)&255,rgb&255))
+        x.XDestroyImage(img)
+        def chunk(kind,data):
+            return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data)&0xffffffff)
+        Path(os.environ["BEF_BUDGET_SCREENSHOT"]).write_bytes(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",800,632,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(raw))+chunk(b"IEND",b""))
+        close(p,w)
     finally:
         if p.poll() is None:p.terminate()
         p.wait(timeout=5)

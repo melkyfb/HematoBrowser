@@ -863,3 +863,23 @@ The optional BEF guarded replacement/resume APIs require an exact current or par
 The current host pins standalone Bloodium main `10031819b1ba19de82fd34fad261fa4bea80a81e`, incorporating PRs #22 and #23. Rectangular quoted grid templates and single-name grid-area support reserved sparse positions, overlapping explicit items, empty cells and multi-row spans within the engine's 8x8 template, eight names and 24-byte name bounds. The native fixture checks 22 exact pixel samples; isolated Firefox comparison is optional and not a product dependency. Named lines, numeric area shorthand, mixed numeric overrides, full intrinsic sizing and definite row tracks remain pending.
 
 Optional metadata-guarded suspend/close refuses incompatible, changed, cross-view and busy observations before mutating, polling or retiring any worker. Successful disposal retires only the named view; the guarded close also supports quiescent parked, lost and never-loaded views. Equality compares observable metadata, not process liveness or authentication. The native disposal and named-area suites are mandatory Linux release gates. The existing host does not adopt the optional guarded disposal API; tab capacity, browser and updater policies remain unchanged by this engine pin.
+
+
+## Native host worker budget and guarded lifecycle
+
+The trusted-local Linux X11 four-slot fleet applies the pinned BEF admission
+ceiling on every renderer-starting call (default four; optional explicit
+1–8), so a replacement may require a spare worker beyond its current
+renderer. Distinct logical tabs and pending/current/parked worker ownership
+are represented separately. Admission denial preserves accepted pixels and
+input readiness and never queues, evicts or retries a peer. A parked or
+never-loaded denial remains unavailable until another explicit request. The
+window presents actual owned-worker count, typed admission notices and
+manual sleep/close/retry guidance. Guarded reload/resume uses the exact
+committed/historical frame token; guarded explicit suspension and quiescent
+close compare the scoped metadata observation. Explicit busy close retains
+its existing user-directed cancellation behavior; final shutdown consumes all
+workers. Native fixture tests cover the default 4-worker reload refusal,
+2-worker initial/restore refusal, no-eviction PID continuity, pixels,
+manual retry and selective reaping. This is not a global resource/memory
+limit, automatic tab sleeping, public HTTPS integration or Windows fleet UI.
