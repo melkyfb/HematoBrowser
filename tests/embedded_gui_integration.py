@@ -72,6 +72,8 @@ x.XResizeWindow.argtypes=[C.c_void_p,C.c_ulong,C.c_uint,C.c_uint]
 x.XInternAtom.argtypes=[C.c_void_p,C.c_char_p,C.c_int]
 x.XInternAtom.restype=C.c_ulong
 x.XCloseDisplay.argtypes=[C.c_void_p]
+x.XKeysymToKeycode.argtypes=[C.c_void_p,C.c_ulong]
+x.XKeysymToKeycode.restype=C.c_uint
 x.XFetchName.argtypes=[C.c_void_p,C.c_ulong,C.POINTER(C.c_void_p)]
 x.XFree.argtypes=[C.c_void_p]
 
@@ -91,6 +93,16 @@ def click(w,px,py,button=1):
     struct.pack_into("<Ii",e,84,button,1)
     buf=(C.c_ubyte*192).from_buffer(e)
     assert x.XSendEvent(d,w,0,4,C.byref(buf))
+    x.XFlush(d)
+
+def key(w,keysym,state=0):
+    e=bytearray(192)
+    struct.pack_into("<i",e,0,2)
+    struct.pack_into("<Q",e,24,d)
+    struct.pack_into("<Q",e,32,w)
+    struct.pack_into("<IIi",e,80,state,x.XKeysymToKeycode(d,keysym),1)
+    buf=(C.c_ubyte*192).from_buffer(e)
+    assert x.XSendEvent(d,w,0,1,C.byref(buf))
     x.XFlush(d)
 
 def window_title(w):
@@ -183,8 +195,12 @@ sys.stdin.buffer.read()
         click(w,10,10)
         time.sleep(.1)
         assert child_ids(p)==[] and pixel(w,250,150)==0x224466
-        close(p,w)
-        print("ok - malformed/stale response retires child and keeps last accepted frame")
+        key(w,ord('r'),4)
+        until(p,lambda: len(child_ids(p))==1 and window_title(w)==TITLE,"reload did not recover a lost view")
+        recovered=child_ids(p)[0]
+        assert recovered!=pid and pixel(w,250,150)==0x224466
+        close(p,w);reap_assert(recovered)
+        print("ok - malformed/stale response retires child, keeps last accepted frame and explicit reload recovers")
     finally:
         if p.poll() is None:p.terminate()
         p.wait(timeout=5)
@@ -217,6 +233,98 @@ os.execv({str(RENDERER)!r},[{str(RENDERER)!r}])
     reap_assert(int(log.read_text()))
     assert windows()==before
 print("ok - unavailable X11 display consumes the loaded BEF session")
+# The trusted host may reload only its original local HTML, never a link.
+with tempfile.TemporaryDirectory(prefix="bef-host-reload-") as tmp:
+    log=Path(tmp)/"pids"
+    wrapper=Path(tmp)/"renderer"
+    wrapper.write_text("#!/usr/bin/python3\n"+f"""
+import os,sys,time,struct
+from pathlib import Path
+log=Path({str(log)!r})
+previous=log.read_text().splitlines() if log.exists() else []
+with log.open('a') as f:f.write(str(os.getpid())+'\\n')
+count=len(previous)
+if count in (1,3,5):
+    time.sleep(30)
+if count==2:
+    time.sleep(.35)
+    H=struct.Struct('<4sBBBBIIHHI')
+    magic,v,kind,flags,reserved,seq,epoch,x,y,n=H.unpack(sys.stdin.buffer.read(H.size))
+    sys.stdin.buffer.read(n)
+    sys.stdout.buffer.write(H.pack(b'BLS1',1,4,0,0,seq,epoch+1,0,0,800*600*4))
+    sys.stdout.buffer.flush()
+    sys.stdin.buffer.read()
+    sys.exit(0)
+if count==4:
+    time.sleep(.7)
+os.execv({str(RENDERER)!r},[{str(RENDERER)!r}])
+""")
+    wrapper.chmod(0o700)
+    p,w=launch(wrapper)
+    try:
+        until(p,lambda: pixel(w,250,150)==0x123456,"initial reload fixture absent")
+        original=child_ids(p)[0]
+        key(w,ord('r'),4)
+        until(p,lambda: "loading replacement" in window_title(w),"reload did not begin")
+        until(p,lambda: len(child_ids(p))==2,"candidate not created")
+        stalled=next(i for i in child_ids(p) if i!=original)
+        assert pixel(w,250,150)==0x123456
+        key(w,ord('r'),4)
+        time.sleep(.12)
+        assert set(child_ids(p))=={original,stalled},"duplicate reload spawned extra renderer"
+        click(w,10,20)
+        until(p,lambda: "navigation blocked" in window_title(w) and "loading replacement" in window_title(w),"old link input blocked by candidate or not safely rejected")
+        resize(w,320,240)
+        until(p,lambda: pixel(w,250,150)==0x257733,"old frame stopped resizing",seconds=2)
+        for _ in range(3):click(w,250,150,5)
+        until(p,lambda: pixel(w,250,150)==0x456789,"old frame stopped scrolling",seconds=2)
+        for _ in range(3):click(w,250,150,4)
+        until(p,lambda: pixel(w,250,150)==0x257733,"old frame stopped reverse scrolling",seconds=2)
+        start=time.monotonic()
+        key(w,0xff1b)
+        until(p,lambda: "reload cancelled" in window_title(w),"candidate not cancelled",seconds=2)
+        assert time.monotonic()-start<2 and child_ids(p)==[original]
+        reap_assert(stalled)
+        assert pixel(w,250,150)==0x257733
+        print("ok - stalled candidate preserves old pixels, input and resize; duplicate reload refused, Escape cancels")
+
+        key(w,ord('r'),4)
+        until(p,lambda: len(child_ids(p))==2,"malformed candidate not started")
+        bad=next(i for i in child_ids(p) if i!=original)
+        until(p,lambda: "reload failed" in window_title(w),"wrong epoch not rejected")
+        assert child_ids(p)==[original]
+        reap_assert(bad)
+        assert pixel(w,250,150)==0x257733
+        for _ in range(3):click(w,250,150,5)
+        until(p,lambda: pixel(w,250,150)==0x456789,"old epoch not usable after failure")
+        print("ok - invalid candidate reaped without replacing old epoch/pixels")
+
+        key(w,ord('r'),4)
+        until(p,lambda: len(child_ids(p))==2,"timeout candidate not started")
+        delayed=next(i for i in child_ids(p) if i!=original)
+        until(p,lambda: "reload failed" in window_title(w),"stalled candidate did not time out",seconds=12)
+        assert child_ids(p)==[original] and pixel(w,250,150)==0x456789
+        reap_assert(delayed)
+        print("ok - stalled candidate deadline preserves current renderer and scrolled pixels")
+
+        key(w,ord('r'),4)
+        until(p,lambda: len(child_ids(p))==2,"successful candidate not started")
+        replacement=next(i for i in child_ids(p) if i!=original)
+        assert pixel(w,250,150)==0x456789
+        until(p,lambda: child_ids(p)==[replacement] and pixel(w,250,150)==0x257733,"new epoch did not commit and resize")
+        reap_assert(original)
+        click(w,10,20)
+        until(p,lambda: "navigation blocked" in window_title(w),"new epoch did not accept validated input")
+        key(w,ord('r'),4)
+        until(p,lambda: len(child_ids(p))==2,"close-pending candidate not started")
+        final_candidate=next(i for i in child_ids(p) if i!=replacement)
+        close(p,w)
+        reap_assert(replacement);reap_assert(final_candidate)
+        print("ok - successful candidate swaps epoch and pixels; WM close reaps both active and pending")
+    finally:
+        if p.poll() is None:p.terminate()
+        p.wait(timeout=5)
+
 if os.environ.get("BEF_SCREENSHOT"):
     # Reproducible capture of the actual native preview, not a mock or
     # another engine; no display other than this test window is read.

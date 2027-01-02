@@ -292,7 +292,7 @@ Actual X11 chrome from a deterministic isolated integration fixture, without liv
 
 The current standalone engine pin includes initial inter-word `text-align: justify` for horizontal left-to-right soft-wrapped text. Final and explicit-break lines stay unstretched; full CSS Text conformance is not claimed.
 
-Bloodium also exposes cooperative candidate loading for trusted-local embedded documents (begin, poll, cancel and close). The packaged engine integration suite exercises this API, including cancellation, timeout, malformed replies and independent committed sessions. HematoBrowser's native BEF preview still uses the compatible synchronous load and dispatch API; the product does not yet schedule cooperative BEF loads or preserve persistent BEF tabs.
+Bloodium also exposes cooperative candidate loading for trusted-local embedded documents (begin, poll, cancel and close). The packaged engine integration suite exercises this API, including cancellation, timeout, malformed replies and independent committed sessions. HematoBrowser's native BEF preview now schedules cooperative trusted-fixture replacements in the X11 event loop. Initial validated startup and individual input dispatch still use the compatible synchronous API; persistent BEF tabs and general asynchronous renderer scheduling remain pending.
 
 ## Native BEF host preview
 
@@ -308,7 +308,7 @@ build/hemato-browser --embedded-local-ui "$PWD/build/hemato-session-renderer" < 
 
 This screenshot is captured from the actual X11 preview running the bundled local fixture, not a mock.
 
-Resize, click a link and scroll. The host allocates its single view through a linear BEF issuer and uses BEF's view-scoped correlated frame token, never opens link destinations, and retains the last verified frame if a renderer fails. Closing the window consumes its session. The Linux archive also includes the independent CLI example `bin/hemato-embed-demo`. This is a static trusted-local experiment, not a CEF-compatible ABI or general web embedder. Existing local interactive and experimental static HTTPS browser modes remain separate; no Windows GUI, credential input, remote resources or scripts in BEF.
+Resize, click a link and scroll. **Ctrl+R** starts a cooperative reload of the exact original trusted stdin HTML; the old verified frame remains visible and usable while the candidate loads. **Escape** cancels only the candidate. The window title reports loading, failure or cancellation; a valid replacement commits a fresh frame and resets document state. Duplicate reloads are ignored while a candidate is pending. Closing the window reaps both active and pending renderers. The host allocates its single view through a linear BEF issuer and uses BEF's view-scoped correlated frame token, never opens link destinations, and retains the last verified frame if a renderer fails. Closing the window consumes its session. The Linux archive also includes the independent CLI example `bin/hemato-embed-demo`. This is a static trusted-local experiment, not a CEF-compatible ABI or general web embedder. Existing local interactive and experimental static HTTPS browser modes remain separate; no Windows GUI, credential input, remote resources or scripts in BEF.
 
 ## Chrome extension compatibility foundation
 
