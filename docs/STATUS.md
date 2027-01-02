@@ -683,3 +683,23 @@ alongside the existing same-view regression. The native host continues
 to own a single BEF Session directly, not a fleet; no new browser tabs,
 remote browsing, scripts, credentials, networking capabilities or
 Windows renderer containment are introduced.
+
+
+## Native trusted-local fleet tab preview
+
+The separate opt-in X11 `--embedded-local-tabs` entry point owns a bounded
+two-view BEF Fleet, two independent validated frame tokens and backing pixmaps.
+Both views consume the same explicit stdin HTML; selection, resize, click,
+scroll, idle reload, per-view cancellation, close/reopen and whole-window
+cleanup are host-owned. Cooperative round-robin polling advances hidden
+and selected views; results route solely by the returned ViewIdentity and
+each frame token is checked again before adoption. No positional input is
+replayed after switching, resize, cancellation or rejection. New tab sessions
+receive fresh identities; no hidden or stale frame becomes the selected
+surface. For this first preview, busy wheel/clicks are dropped, and a tab
+reload only starts when that tab is idle; the original single-view mode
+retains its richer interleaved load/input behavior. This is not yet persistent
+public-web tabs, arbitrary document navigation, CEF ABI or Windows GUI.
+The native integration checks actual fixture pixels and independent scroll,
+plus gated renderer input proving peer progress, scoped hidden completion,
+selective process reaping and reopening a fresh worker.
