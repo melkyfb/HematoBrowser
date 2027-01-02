@@ -228,8 +228,10 @@ The pinned first-party pure Blood image package decodes inside the existing
 isolated renderer, never in the broker or network worker: maximum 2,097,152
 pixels per file, 2,048 per axis, 4,096 chunks, expected format matched to MIME.
 Basic intrinsic/HTML/CSS pixel dimensions and clipped nearest-neighbor
-compositing are supported; SVG, data URI, srcset/object-fit and animated
-formats are not. A mismatched or malformed image is skipped. No decoder
+compositing are supported. Explicitly sized decoded image objects now support bounded
+object-fit and object-position geometry in paint, without additional resource
+acquisition. Responsive srcset, data URI and animated formats remain outside
+this image milestone; see the current restricted inert SVG path separately. A mismatched or malformed image is skipped. No decoder
 security audit is claimed. Tests verify actual red PNG pixels, MIME mismatch,
 valid and blocked fetches, and a native GUI image. The public melky.tech
 fixture returned two real same-origin WebP files and a full renderer frame.

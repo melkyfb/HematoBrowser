@@ -235,3 +235,13 @@ select, Ctrl+W or header x closes; reused slots receive fresh identities.
 The named Sleep tab N control targets the next inactive slot, refusing busy
 views and retaining suspended slots until explicitly closed. This remains
 a trusted-local static fixture preview, not general public-web browser tabs.
+
+
+### Standalone object geometry and worker-admission API
+
+The exact Bloodium pin includes bounded CSS object-fit/object-position
+geometry for explicitly sized decoded images and an optional per-call BEF
+worker-budget admission API. Native fixtures cover image geometry and
+non-destructive budget denial, cancellation and restoration. The host still
+uses its existing four logical slots and does not claim configurable worker
+admission, automatic eviction, full CSS conformance or production browsing.
