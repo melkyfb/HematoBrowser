@@ -597,3 +597,6 @@ This is explicit update discovery only, not download or execution.
 No signing trust root exists yet. See [UPDATES.md](UPDATES.md) for
 network and metadata bounds, unsigned-artifact limits and remaining
 activation gates.
+## BEF view identity and flexbox engine pin
+
+HematoBrowser updates to the standalone Bloodium main revision containing the BEF multi-view API and CSS flex column alignment fixes. The native trusted-local preview still owns one X11 window and session, using a consumed application-scoped view issuer. Each returned frame token carries the view identity, generation and sequence; any rejected dispatch, including a wrong-view token, disables further input rather than attempting to reroute it. The release gate runs Bloodium's independent two-view integration tests to verify cross-view rejection, isolated renderer loss, load rollback and child cleanup. This is not yet a migration of the product's four tabs to persistent BEF views, nor a CEF-compatible ABI or general web embedder.
