@@ -39,6 +39,7 @@ struct ImagePrefix {
 
 @target(os: "linux")
 extern service X11 {
+    fn executable_path(path:std.ffi.CStr,@ptr mut bytes:[u8],size:u64)->i64 = "readlink"
     fn open(name: u64) -> u64 = "XOpenDisplay"
     fn close(d: u64) -> i32 = "XCloseDisplay"
     fn screen(d: u64) -> i32 = "XDefaultScreen"
@@ -386,7 +387,7 @@ fn draw_history(d:u64,win:u64,gc:u64,width:u32,height:u32,n:Navigation,h:History
     }
 }
 
-fn redraw(d: u64, win: u64, gc: u64, surface:RasterSurface, interactive: bool, public:bool, width:u32,height:u32, nav: Navigation, editor: AddressEditor, status: str,tabs:Vec<BrowserTab>,active:u64,bookmarks:Bookmarks,history:HistoryPicker,menu:MainMenu) needs { X11,std.sys.Env } {
+fn redraw(d: u64, win: u64, gc: u64, surface:RasterSurface, interactive: bool, public:bool, width:u32,height:u32, nav: Navigation, editor: AddressEditor, status: str,tabs:Vec<BrowserTab>,active:u64,bookmarks:Bookmarks,history:HistoryPicker,menu:MainMenu,build:BuildInfo) needs { X11,std.sys.Env } {
     let top=if public {PUBLIC_CHROME_HEIGHT} else if interactive {CHROME_HEIGHT} else {0u32}
     if height>top {
         let visible_w=std.num.min(surface.width,width)
@@ -401,7 +402,7 @@ fn redraw(d: u64, win: u64, gc: u64, surface:RasterSurface, interactive: bool, p
         }
         let _=X11.copy_area(d,surface.backing,win,gc,0i32,0i32,visible_w,visible_h,0i32,top.to_i32())
     }
-    if public {public_chrome(d,win,gc,width,editor,status,nav,tabs,active,bookmarks);draw_bookmarks(d,win,gc,width,height,bookmarks);draw_history(d,win,gc,width,height,nav,history);if !bookmarks.opened && !history.opened && menu.panel==0u64 {draw_update_notice(d,win,gc,width,height,status)};draw_main_menu(d,win,gc,width,height,menu)}
+    if public {public_chrome(d,win,gc,width,editor,status,nav,tabs,active,bookmarks);draw_bookmarks(d,win,gc,width,height,bookmarks);draw_history(d,win,gc,width,height,nav,history);if !bookmarks.opened && !history.opened && menu.panel==0u64 {draw_update_notice(d,win,gc,width,height,status)};draw_main_menu(d,win,gc,width,height,menu,build)}
     else if interactive { chrome(d, win, gc, editor, status, nav) }
     let _ = X11.flush(d)
 }
@@ -461,7 +462,7 @@ fn animation_budget(live:Option<bloodium.broker.LiveSession>)->u64 {
     if live is .Some(s) {bloodium.broker.session_messages_remaining(s).to_u64()} else {0u64}
 }
 
-fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool, session_mode: bool, mut live: Option<bloodium.broker.LiveSession>, initial_max: u16,responsive_ui:bool) -> bool needs { X11, std.sys.Process, std.sys.Clock, std.sys.Env } {
+fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool, session_mode: bool, mut live: Option<bloodium.broker.LiveSession>, initial_max: u16,responsive_ui:bool) -> bool needs { X11, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Fs } {
     if !(std.os.host_arch_raw() is .Some(std.os.CpuArch.X86_64)) { return false }
     let d = X11.open(0u64)
     if d == 0u64 { return false }
@@ -478,7 +479,8 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
     let height=if interactive {HEIGHT+top} else {HEIGHT}
     let win = X11.create(d, X11.root(d, screen), 0i32, 0i32, width, height, 0u32, 0u64, 0xffffffu64)
     if win == 0u64 { return false }
-    window_title(d,win,if public {"HematoBrowser - Bloodium HTTPS laboratory"} else if interactive {"HematoBrowser - Bloodium local navigation"} else {"HematoBrowser - Bloodium local preview"})
+    let build=active_build()
+    window_title(d,win,if public {"HematoBrowser - Bloodium HTTPS laboratory"} else if interactive {"HematoBrowser - Bloodium local navigation"} else {"HematoBrowser - Bloodium local preview"},build)
     let wm_protocols = X11.atom(d, c"WM_PROTOCOLS", 0i32)
     let wm_delete = X11.atom(d, c"WM_DELETE_WINDOW", 0i32)
     let atom = wm_delete
@@ -527,7 +529,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                         scroll=frame.scroll;max_scroll=frame.max_scroll
                     } else {close_live(mut live);status="Viewport allocation failed"}
                 } else {status="Reload to restore renderer"}
-                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history,menu)
+                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history,menu,build)
             }
         }
         // XPending services local input and expose events before polling a
@@ -572,7 +574,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                 }
             }
             editor=address_editor(address(current_page(nav)))
-            redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history,menu)
+            redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history,menu,build)
             continue
         }
         // Drain native input before painting another step. Several queued
@@ -586,7 +588,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
             } else if budget==0u64 {
                 scroll_steps=0u64
                 status="Reload to restore renderer"
-                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history,menu)
+                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history,menu,build)
             } else {
                 // Preserve the existing per-document message cap. As it
                 // approaches, skip intermediate animation rather than consume
@@ -606,7 +608,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                         status=""
                     } else {close_live(mut live);status="Viewport allocation failed";scroll_steps=0u64}
                 } else {status="Reload to restore renderer";scroll_steps=0u64}
-                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history,menu)
+                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history,menu,build)
                 continue
             }
         }
@@ -621,11 +623,11 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                 width=next_w
                 height=next_h
                 resize_needed=true
-                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history,menu)
+                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history,menu,build)
             }
         }
         if kind == 12u64 {
-            redraw(d, win, gc, surface, interactive,public,width,height, nav, editor, status,tabs,active,bookmarks,history,menu)
+            redraw(d, win, gc, surface, interactive,public,width,height, nav, editor, status,tabs,active,bookmarks,history,menu,build)
         }
         if kind == 33u64 && event[4] == win && event[5] == wm_protocols && (event[6] & 0xffffffffu64) == 32u64 && event[7] == wm_delete {
             let _ = X11.destroy(d, win)
@@ -682,8 +684,8 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
             } else if public && width>=340u32 && y>=82u64 && y<104u64 && x>=(width-190u32).to_u64() && x<(width-126u32).to_u64() {
                 cancel_pending(mut pending)
                 status="Checking updates..."
-                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history,menu)
-                status=check_release(std.sys.Env.var("HEMATO_INSTALLED_VERSION")??"")
+                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history,menu,build)
+                status=check_release(build.version)
             } else if public && width>=260u32 && y>=82u64 && y<104u64 && x>=(width-122u32).to_u64() {
                 if x<(width-66u32).to_u64() {status=bookmark_toggle(mut bookmarks,current_page(nav))}
                 else if x>=(width-62u32).to_u64() && x<(width-6u32).to_u64() {
@@ -793,8 +795,8 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
             else if public && (modifiers&5u64)==5u64 && (keysym==117u64 || keysym==85u64) {
                 cancel_pending(mut pending)
                 status="Checking updates..."
-                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history,menu)
-                status=check_release(std.sys.Env.var("HEMATO_INSTALLED_VERSION")??"")
+                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history,menu,build)
+                status=check_release(build.version)
             } else if public && (modifiers&4u64)!=0u64 && (keysym==100u64 || keysym==68u64) {
                 status=bookmark_toggle(mut bookmarks,current_page(nav))
             } else if public && (modifiers&4u64)!=0u64 && (keysym==116u64 || keysym==84u64) {tab_action=.Some(TabAction.New)}
@@ -926,7 +928,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
             }
             editor=address_editor(address(current_page(nav)))
         }
-        if kind == 2u64 || kind == 4u64 { redraw(d, win, gc, surface, interactive,public,width,height, nav, editor, status,tabs,active,bookmarks,history,menu) }
+        if kind == 2u64 || kind == 4u64 { redraw(d, win, gc, surface, interactive,public,width,height, nav, editor, status,tabs,active,bookmarks,history,menu,build) }
 
     }
     if move pending is .Some(old) {
@@ -937,7 +939,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
     true
 }
 
-pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock } {
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Fs } {
     let args = std.os.args()
     if args.len()==1u64 && args[0]=="--check-updates" {
         std.sys.Stdio.eprintln(check_release(std.sys.Env.var("HEMATO_INSTALLED_VERSION")??""))
