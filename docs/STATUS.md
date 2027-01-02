@@ -679,8 +679,8 @@ same-view candidate/input scheduling. It advances one pending
 operation per tick; view identities remain isolated, and closing a
 view or the whole fleet consumes owned renderer workers. The Linux
 release harness runs the upstream `embed_fleet_integration.py` suite
-alongside the existing same-view regression. The native host continues
-to own a single BEF Session directly, not a fleet; no new browser tabs,
+alongside the existing same-view regression. At that pin the native host continued
+to own a single BEF Session directly; see the subsequent two-view preview. No new browser tabs,
 remote browsing, scripts, credentials, networking capabilities or
 Windows renderer containment are introduced.
 
@@ -703,3 +703,32 @@ public-web tabs, arbitrary document navigation, CEF ABI or Windows GUI.
 The native integration checks actual fixture pixels and independent scroll,
 plus gated renderer input proving peer progress, scoped hidden completion,
 selective process reaping and reopening a fresh worker.
+
+
+## Bloodium text transformation and explicit view suspension pin
+
+The host pins exact standalone Bloodium main
+`0842c6a16d124f07bde05538e635febafba570e5` including PRs #14 and #15.
+The renderer supports inherited display-only simple Latin-1 case pairs
+for `text-transform: uppercase | lowercase | none`. Transformed strings
+drive intrinsic widths, line layout and raster text consistently while
+the original DOM remains unchanged. Locale-specific casing, full
+Unicode expansions, capitalize and general CSS Text remain pending.
+
+The additive [BEF suspension API](https://github.com/melkyfb/Bloodium/blob/0842c6a16d124f07bde05538e635febafba570e5/docs/BEF_SUSPEND.md)
+explicitly parks a validated view, reaps all its workers and retains only
+identity, token/generation and validated viewport/scroll metadata. Resume
+requires the host to supply the trusted HTML again and publishes only a
+completely restored correlated frame of a new generation. Idle suspended
+views retain their fleet slot without a renderer; failed/cancelled
+restoration preserves the snapshot. The Linux release gate runs the
+upstream native suspend/resume regression in addition to the fleet,
+input and interleaving suites.
+
+The current two-tab X11 trusted-local host continues to poll its opened
+views cooperatively and does not automatically call suspend/resume.
+There is no DOM/session serialization, history or credentials
+restoration, automatic tab eviction, additional network capability,
+remote browsing/JavaScript support, or Windows renderer containment.
+The original single-view preview, authenticated portable updater and
+documented native fleet screenshot are unchanged by this pin.
