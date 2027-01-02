@@ -194,3 +194,6 @@ The native trusted-local BEF preview now schedules cooperative click, scroll and
 
 
 The next Bloodium pin adds independent final/forced-line CSS alignment and interleaved same-view cooperative old-input/candidate loading. The Linux distribution validates the engine's superseded-input and renderer-ownership lifecycle. The native host still uses its established cooperative idle-input and reload scheduler with synchronous old-document input during replacement; interleaved product scheduling is intentionally deferred.
+
+
+Native trusted-local BEF now polls old input and replacement concurrently in the X11 loop. Ctrl+R can begin a candidate while old input is pending; Escape cancels candidate first, Shift+Escape cancels old input independently. A winning candidate consumes the superseded-input notification and discards old queued wheel intents; invalid or cancelled operations leave the other transport independent. Startup remains synchronous and fail-closed. The release GUI gate checks both frame orders, independent failures/cancellation, fresh token input and child reaping.

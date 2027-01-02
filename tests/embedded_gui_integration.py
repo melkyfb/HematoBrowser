@@ -423,8 +423,6 @@ time.sleep(30)
         click(w,10,10)
         until(p,lambda:len(calls())==6,"stalled second click not sent")
         click(w,250,150,5)
-        key(w,ord('r'),4)
-        until(p,lambda:"input pending" in window_title(w),"busy reload not refused")
         start=time.monotonic();key(w,0xff1b)
         until(p,lambda:"input cancelled" in window_title(w),"Escape did not cancel input",seconds=2)
         assert time.monotonic()-start<2 and pixel(w,250,150)==0x557799
@@ -441,6 +439,153 @@ time.sleep(30)
         until(p,lambda:len(calls())==9,"final pending click not sent")
         close(p,w);reap_assert(recovered)
         print("ok - input cancellation retires renderer without replay; explicit reload recovers; pending close reaps")
+    finally:
+        if p.poll() is None:p.terminate()
+        p.wait(timeout=5)
+
+# Gate both renderer transports explicitly, so both completion orders and
+# independent cancellation are deterministic without wall-clock races.
+with tempfile.TemporaryDirectory(prefix="bef-host-interleave-") as tmp:
+    root=Path(tmp)
+    pids=root/"pids"
+    commands=root/"commands"
+    wrapper=root/"renderer"
+    wrapper.write_text("#!/usr/bin/python3\n"+f"""
+import json,os,sys,time,struct
+from pathlib import Path
+root=Path({str(root)!r})
+pids=root/'pids'
+commands=root/'commands'
+previous=pids.read_text().splitlines() if pids.exists() else []
+with pids.open('a') as f:f.write(str(os.getpid())+'\\n')
+generation=len(previous)
+H=struct.Struct('<4sBBBBIIHHI')
+def gate(name):
+    end=time.monotonic()+25
+    while not (root/name).exists():
+        if time.monotonic()>end:sys.exit(1)
+        time.sleep(.01)
+def request():
+    data=sys.stdin.buffer.read(H.size)
+    if not data:sys.exit(0)
+    magic,v,kind,flags,reserved,seq,epoch,x,y,n=H.unpack(data)
+    sys.stdin.buffer.read(n)
+    with commands.open('a') as f:f.write(json.dumps([generation,kind,seq,epoch,x,y])+'\\n')
+    return kind,seq,epoch,x,y
+def frame(seq,epoch,color):
+    sys.stdout.buffer.write(H.pack(b'BLS1',1,4,0,0,seq,epoch,0,600,800*600*4))
+    sys.stdout.buffer.write(bytes.fromhex(color+'ff')*(800*600))
+    sys.stdout.buffer.flush()
+kind,seq,epoch,x,y=request()
+assert kind==1 and epoch==generation+1
+colors=['112233','334455','556677','deadbe','deadbe','8899aa','aabbcc','abcdef']
+if generation:gate('candidate-'+str(generation))
+frame(seq,epoch+(generation==3),colors[generation])
+if generation==0:
+    kind,seq,epoch,x,y=request()
+    assert (kind,seq)==(2,2)
+    gate('old-1')
+    frame(seq,epoch,'223344')
+elif generation==1:
+    kind,seq,epoch,x,y=request()
+    assert (kind,seq)==(2,2)
+    gate('never-old-2')
+elif generation==2:
+    kind,seq,epoch,x,y=request()
+    assert (kind,seq)==(2,2)
+    frame(seq,epoch,'667788')
+    kind,seq,epoch,x,y=request()
+    assert (kind,seq)==(2,3)
+    gate('old-3')
+    frame(seq,epoch,'778899')
+    kind,seq,epoch,x,y=request()
+    assert (kind,seq)==(2,4)
+    gate('never-old-4')
+elif generation==5:
+    kind,seq,epoch,x,y=request()
+    assert (kind,seq)==(2,2)
+    gate('bad-old-5')
+    frame(seq,epoch+1,'ff0000')
+elif generation==6:
+    kind,seq,epoch,x,y=request()
+    assert (kind,seq)==(2,2)
+    gate('never-old-6')
+sys.stdin.buffer.read()
+""")
+    wrapper.chmod(0o700)
+    p,w=launch(wrapper)
+    try:
+        import json
+        def calls():
+            return [json.loads(line) for line in commands.read_text().splitlines()]
+        def release(name):
+            (root/name).touch()
+        def new_candidate(expected_gen):
+            key(w,ord('r'),4)
+            until(p,lambda:any(row[0]==expected_gen and row[1]==1 for row in calls()),"candidate load was not issued")
+            return int(pids.read_text().splitlines()[-1])
+        def accepted_click(expected_gen,expected_seq):
+            time.sleep(.05)  # complete the local presentation fence
+            click(w,10,20)
+            until(p,lambda:any(row[:3]==[expected_gen,2,expected_seq] for row in calls()),"expected click was not issued")
+        until(p,lambda:pixel(w,250,150)==0x112233,"initial interleaving fixture missing")
+        original=child_ids(p)[0]
+        accepted_click(0,2)
+        first=new_candidate(1)
+        assert set(child_ids(p))=={original,first} and pixel(w,250,150)==0x112233
+        release('old-1')
+        until(p,lambda:pixel(w,250,150)==0x223344 and "loading replacement" in window_title(w),"old input did not commit during stalled candidate")
+        release('candidate-1')
+        until(p,lambda:pixel(w,250,150)==0x334455 and child_ids(p)==[first] and window_title(w)==TITLE,"candidate did not commit after old response")
+        reap_assert(original)
+        print("ok - input-first and old response-first interleaving preserves visible frame order")
+
+        second=new_candidate(2)
+        accepted_click(1,2)
+        click(w,250,150,5)  # queued against old generation; must not reach new one
+        assert set(child_ids(p))=={first,second} and pixel(w,250,150)==0x334455
+        release('candidate-2')
+        until(p,lambda:pixel(w,250,150)==0x556677 and child_ids(p)==[second] and window_title(w)==TITLE,"candidate-first did not supersede old input")
+        reap_assert(first)
+        time.sleep(.08)
+        assert [row for row in calls() if row[0]==2]==[[2,1,1,3,0,0]]
+        accepted_click(2,2)
+        until(p,lambda:pixel(w,250,150)==0x667788 and window_title(w)==TITLE,"new epoch input not accepted after stale completion")
+        print("ok - candidate-first reaps old input, discards queued scroll and consumes stale completion once")
+
+        third=new_candidate(3)
+        accepted_click(2,3)
+        release('candidate-3')
+        until(p,lambda:child_ids(p)==[second] and "reload failed" in window_title(w) and "input pending" in window_title(w),"bad candidate affected old pending input")
+        reap_assert(third);assert pixel(w,250,150)==0x667788
+        cancelled=new_candidate(4)
+        key(w,0xff1b)
+        until(p,lambda:child_ids(p)==[second] and "reload cancelled" in window_title(w),"Escape did not cancel only candidate")
+        reap_assert(cancelled);assert pixel(w,250,150)==0x667788
+        release('old-3')
+        until(p,lambda:pixel(w,250,150)==0x778899 and window_title(w)==TITLE,"old input failed after candidate failure/cancellation")
+        print("ok - candidate failure and cancellation leave old input owned and able to commit")
+
+        fifth=new_candidate(5)
+        accepted_click(2,4)
+        key(w,0xff1b,1)  # Shift+Escape cancels only old input, retaining candidate.
+        until(p,lambda:child_ids(p)==[fifth] and "input cancelled" in window_title(w),"Shift+Escape cancelled wrong transport")
+        reap_assert(second);assert pixel(w,250,150)==0x778899
+        release('candidate-5')
+        until(p,lambda:pixel(w,250,150)==0x8899aa and window_title(w)==TITLE,"candidate not retained after old-input cancellation")
+
+        sixth=new_candidate(6)
+        accepted_click(5,2)
+        release('bad-old-5')
+        until(p,lambda:child_ids(p)==[sixth] and "renderer lost" in window_title(w) and "loading replacement" in window_title(w),"old response failure affected pending candidate")
+        reap_assert(fifth);assert pixel(w,250,150)==0x8899aa
+        release('candidate-6')
+        until(p,lambda:pixel(w,250,150)==0xaabbcc and window_title(w)==TITLE,"candidate did not recover from old renderer loss")
+        seventh=new_candidate(7)
+        accepted_click(6,2)
+        assert set(child_ids(p))=={sixth,seventh}
+        close(p,w);reap_assert(sixth);reap_assert(seventh)
+        print("ok - input-only cancellation and malformed old response preserve candidate; close reaps both pending workers")
     finally:
         if p.poll() is None:p.terminate()
         p.wait(timeout=5)
