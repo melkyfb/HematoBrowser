@@ -295,3 +295,5 @@ It discovers advisory metadata from the fixed HematoBrowser GitHub release
 origin without granting network or installation capabilities to Bloodium
 or its renderer. See [UPDATES.md](UPDATES.md) for the manual installation
 boundary and signing prerequisites.
+
+The host also has a separate [native Windows static preview](WINDOWS_PREVIEW.md) using the same pinned Bloodium engine, intentionally limited to a built-in trusted fixture. The Win32 platform adapter remains outside the engine; Windows browsing and renderer containment are not enabled by this demonstration.
