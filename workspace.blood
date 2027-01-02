@@ -36,5 +36,6 @@ Workspace {
         "vendor/bloodium/app/extension_registry_lab",
         "vendor/bloodium/app/extension_profile_lab",
         "app/browser",
+        "app/windows_browser",
     ]
 }

@@ -288,3 +288,5 @@ painting, isolation, URL/link authority and size limits remain
 unchanged. See [Session protocol](SESSION_PROTOCOL.md) for the layout
 and validation rules. This is a reduction in pipe traffic, not
 incremental GPU presentation.
+
+The host also has a separate [native Windows static preview](WINDOWS_PREVIEW.md) using the same pinned Bloodium engine, intentionally limited to a built-in trusted fixture. The Win32 platform adapter remains outside the engine; Windows browsing and renderer containment are not enabled by this demonstration.

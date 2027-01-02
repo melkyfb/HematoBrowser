@@ -13,6 +13,7 @@ scripting disabled and a 64 KiB HTML cap. This is not general web browsing.
 | `hemato-browser-linux-x86_64.rpm` | Compatible glibc-based RPM distributions x86-64 | System package, desktop launcher and CLI, managed by DNF/RPM |
 | `hemato-browser-linux-x86_64.bin` | Compatible glibc-based Linux x86-64 | Per-user portable installer; no root or package-manager changes |
 | `hemato-browser-windows-x86_64-headless.zip` | Windows 10/11 x86-64 | Native headless engine CLI and examples only. No GUI, seccomp, extension lab, or browser security boundary on Windows. |
+| `hemato-browser-windows-x86_64-preview.zip` | Windows 10/11 x86-64 | Separate opt-in native Win32 trusted static preview; fixed built-in fixture only, no public browser or Windows sandbox. |
 | `hemato-browser-windows-x86_64-headless.msi` | Windows x86-64 | Headless CLI only, system-managed Windows Installer package |
 | `hemato-browser-windows-x86_64-headless.exe` | Windows x86-64 | Offline graphical **installer** for the same headless MSI (not a graphical browser) |
 
@@ -63,6 +64,8 @@ and never overwrites a previous installation. It requires system glibc
 and libX11. It does not change PATH, register desktop entries, or add a
 system package. To uninstall, delete only the installed directory after
 preserving anything you have placed there.
+
+**Windows native preview ZIP:** extract independently and run `hemato-windows-preview.exe --trusted-demo` from PowerShell. See [Windows preview safeguards](WINDOWS_PREVIEW.md). The UI preview is not part of either headless installer.
 
 **Windows headless EXE / MSI:** double-click one of the two verified installers.
 The EXE is an offline WiX Burn bootstrapper carrying the exact MSI, not a

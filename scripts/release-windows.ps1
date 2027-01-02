@@ -14,8 +14,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Bloodium submodule verification failed' }
     $version = & blood --version
     if ($LASTEXITCODE -ne 0 -or $version -notmatch 'blood 0\.0\.28 ') { throw "Unexpected Blood compiler: $version" }
-    # Windows is headless only. Do not compile or distribute the Linux X11 or
-    # seccomp renderer/broker programs under a false Windows GUI claim.
+    # Preserve the legacy headless package independently of the trusted Windows preview.
     $exe = Join-Path $bundle 'hemato-headless.exe'
     & blood build --offline --release app.headless.main -o $exe
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $exe)) { throw 'Native Windows build failed' }
@@ -38,4 +37,22 @@ try {
     Compress-Archive -Path $bundle -DestinationPath $archive -Force
     $hash=(Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
     [IO.File]::WriteAllText("$archive.sha256", "$hash  $name`n", [Text.Encoding]::ASCII)
+    $previewBundle = Join-Path $work 'hemato-browser-windows-x86_64-preview'
+    New-Item -ItemType Directory -Force -Path $previewBundle | Out-Null
+    $preview = Join-Path $previewBundle 'hemato-windows-preview.exe'
+    & blood test --offline app.windows_browser
+    if ($LASTEXITCODE -ne 0) { throw 'Windows preview unit regression failed' }
+    & blood build --offline --release app.windows_browser.main -o $preview
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $preview)) { throw 'Native Windows preview build failed' }
+    & python -B tests/windows_native_preview.py $preview
+    if ($LASTEXITCODE -ne 0) { throw 'Native Windows HWND preview regression failed' }
+    Copy-Item docs/WINDOWS_PREVIEW.md (Join-Path $previewBundle 'WINDOWS_PREVIEW.md')
+    Copy-Item vendor/bloodium/docs/licenses (Join-Path $previewBundle 'licenses') -Recurse
+    Set-Content -Path (Join-Path $previewBundle 'SOURCE_COMMIT') -Value $sha -Encoding ascii
+    Set-Content -Path (Join-Path $previewBundle 'SOURCE_BLOODIUM_COMMIT') -Value $engineSha -Encoding ascii
+    $previewName='hemato-browser-windows-x86_64-preview.zip'
+    $previewArchive=Join-Path $out $previewName
+    Compress-Archive -Path $previewBundle -DestinationPath $previewArchive -Force
+    $previewHash=(Get-FileHash -Algorithm SHA256 $previewArchive).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllText("$previewArchive.sha256", "$previewHash  $previewName`n", [Text.Encoding]::ASCII)
 } finally { Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue }

@@ -1,0 +1,113 @@
+/// Windows x86-64 native laboratory preview for a built-in trusted fixture.
+/// No external document loader, renderer sandbox, scripts, URLs or credentials.
+namespace app.windows_browser
+
+const WIDTH:u64=800u64
+const HEIGHT:u64=600u64
+const FIXTURE:str="<style>body{margin:0}div{height:300px;padding:100px 60px;box-sizing:border-box}.top{background:#123456;color:white}.bottom{background:#aabbcc;color:#123456}</style><div class='top'><h1>HematoBrowser</h1><p>Powered by Bloodium</p></div><div class='bottom'><h2>Native Windows laboratory</h2><p>Built-in static fixture only. No web navigation or scripts.</p></div>"
+
+fn fixture_rgba()->Vec<u8> {
+    let page=bloodium.render(FIXTURE,800.0,600.0,false)
+    let image=bloodium.raster_viewport(page,HEIGHT)
+    if image.w!=WIDTH || image.h!=HEIGHT {return []}
+    image.px.clone()
+}
+
+/// A 32-bit BI_RGB DIB stores B,G,R,reserved bytes, not RGBA.
+fn rgba_to_dib(rgba:[u8],w:u64,h:u64)->Vec<u8> {
+    if w==0u64 || w>1920u64 || h==0u64 || h>1200u64 || rgba.len()!=w*h*4u64 {return []}
+    let out=Vec.with_capacity<u8>(rgba.len())
+    let i=0u64
+    while i<rgba.len() {
+        out.push(rgba[i+2u64])
+        out.push(rgba[i+1u64])
+        out.push(rgba[i])
+        out.push(0u8)
+        i+=4u64
+    }
+    out
+}
+
+@target(os: "windows")
+extern service Win32 {
+    fn create(ex_style:u32, @ptr class_name:[u8], @ptr title:[u8], style:u32, x:i32,y:i32,w:i32,h:i32,parent:u64,menu:u64,instance:u64,param:u64)->u64 = "CreateWindowExA"
+    fn destroy(hwnd:u64)->i32 = "DestroyWindow"
+    fn is_window(hwnd:u64)->i32 = "IsWindow"
+    fn show(hwnd:u64,command:i32)->i32 = "ShowWindow"
+    fn get_message(@ptr mut msg:[u64],hwnd:u64,low:u32,high:u32)->i32 = "GetMessageA"
+    fn translate(@ptr msg:[u64])->i32 = "TranslateMessage"
+    fn dispatch(@ptr msg:[u64])->i64 = "DispatchMessageA"
+    fn client_rect(hwnd:u64,@ptr mut rect:[i32])->i32 = "GetClientRect"
+    fn begin_paint(hwnd:u64,@ptr mut paint:[u64])->u64 = "BeginPaint"
+    fn end_paint(hwnd:u64,@ptr paint:[u64])->i32 = "EndPaint"
+    fn stretch_dib(dc:u64,x:i32,y:i32,w:i32,h:i32,src_x:i32,src_y:i32,src_w:i32,src_h:i32,@ptr pixels:[u8],@ptr info:[i32],usage:u32,rop:u32)->i32 = "StretchDIBits"
+    fn invalidate(hwnd:u64,rect:u64,erase:i32)->i32 = "InvalidateRect"
+}
+
+/// x86-64 MSG and PAINTSTRUCT use 8-byte aligned storage. Their buffers
+/// are deliberately larger than the corresponding Windows SDK structs.
+/// The DIB header is a 40-byte BITMAPINFOHEADER with negative height
+/// (top-down rows), 1 plane, 32-bit BI_RGB and no color palette.
+fn draw(hwnd:u64,dib:[u8])->bool needs {Win32} {
+    let rect=Vec.filled<i32>(4u64,0i32)
+    let paint=Vec.filled<u64>(16u64,0u64)
+    let info:Vec<i32>=[40i32,800i32,-600i32,2097153i32,0i32,1920000i32,0i32,0i32,0i32,0i32]
+    let dc=Win32.begin_paint(hwnd,mut paint.items.slice_mut(0u64,16u64))
+    if dc==0u64 {return false}
+    let ok=Win32.client_rect(hwnd,mut rect.items.slice_mut(0u64,4u64))
+    let result=if ok==0i32 {false} else if rect[2]<=0i32 || rect[3]<=0i32 {true} else {
+        Win32.stretch_dib(dc,0i32,0i32,rect[2],rect[3],0i32,0i32,800i32,600i32,dib,info,0u32,0x00cc0020u32)>0i32
+    }
+    let ended=Win32.end_paint(hwnd,paint)
+    result && ended!=0i32
+}
+
+fn run_window(dib:[u8])->bool needs {Win32} {
+    // The pre-registered system STATIC class avoids a callback trampoline.
+    // Process paint/close ourselves and delegate other messages normally.
+    let hwnd=Win32.create(0u32,std.bytes.of_str("STATIC\0"),std.bytes.of_str("HematoBrowser | Trusted Windows Preview\0"),0x00cf0000u32,100i32,100i32,820i32,640i32,0u64,0u64,0u64,0u64)
+    if hwnd==0u64 {return false}
+    let _=Win32.show(hwnd,5i32)
+    let _=Win32.invalidate(hwnd,0u64,0i32)
+    let msg=Vec.filled<u64>(8u64,0u64)
+    let ok=true
+    while true {
+        let n=Win32.get_message(mut msg.items.slice_mut(0u64,8u64),0u64,0u32,0u32)
+        if n<=0i32 {
+            ok=n==0i32
+            break
+        }
+        let id=(msg[1]&0xffffffffu64).to_u32()
+        if msg[0]==hwnd && (id==0x0010u32 || (id==0x0112u32 && (msg[2]&0xfff0u64)==0xf060u64)) {break}
+        if msg[0]==hwnd && id==0x000fu32 {
+            if !draw(hwnd,dib) {
+                ok=false
+                break
+            }
+        } else {
+            let _=Win32.translate(msg)
+            let _=Win32.dispatch(msg)
+            if Win32.is_window(hwnd)==0i32 {return ok}
+            if msg[0]==hwnd && id==0x0005u32 {
+                let _=Win32.invalidate(hwnd,0u64,0i32)
+            }
+        }
+    }
+    let destroyed=Win32.destroy(hwnd)
+    ok && destroyed!=0i32
+}
+
+pub fn main()->u8 needs {std.sys.Stdio,std.sys.Env} {
+    let args=std.os.args()
+    if args.len()!=1u64 || args[0]!="--trusted-demo" {
+        std.sys.Stdio.eprintln("usage: hemato-windows-preview --trusted-demo (built-in static fixture only)")
+        return 2u8
+    }
+    let rgba=fixture_rgba()
+    let dib=rgba_to_dib(rgba,WIDTH,HEIGHT)
+    if dib.is_empty() {return 3u8}
+    if (provide {Win32} {run_window(dib)}) {0u8} else {
+        std.sys.Stdio.eprintln("Native trusted preview failed.")
+        3u8
+    }
+}
