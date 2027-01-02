@@ -20,7 +20,7 @@ The installed native Linux launcher must identify a real `hemato-browser`
 amd64 dpkg installation under root-owned `/opt/hemato-browser`, with matching
 installed version and available polkit launcher. Click **Update**, then
 **Install DEB** to explicitly request the eligible newest same-channel official
-release. This requires a trusted administrator-installed `/usr/bin/gh` version
+release. A read-only native readiness check displays current/no newer release, missing prerequisites or unavailable metadata; the explicit install button is shown only when the eligible DEB assets and local prerequisites are present. This is not proof of authenticity until the installation verification step. This requires a trusted administrator-installed `/usr/bin/gh` version
 2.102 or later and a graphical OS authorization agent. The worker verifies
 exact DEB, checksum and publisher provenance before requesting system
 administrator approval through the fixed `pkexec` handoff. The elevated
@@ -32,8 +32,10 @@ rollback mechanism does not apply. Older releases without DEB-specific
 provenance, incompatible verifier or missing/cancelled authorization fail
 closed. No silent sudo, automatic DEB activation or APT repository enrollment.
 
-Actual native X11 action, hostile package fixtures and a real isolated dpkg
-upgrade to the official signed alpha24 DEB passed. Real desktop polkit
+Actual native X11 readiness, explicit action and distinct cancellation/denial/
+failure outcomes are tested with a private fixture. Hostile package fixtures,
+a real isolated signed alpha24 install, and genuine alpha25→alpha26 official
+DEB upgrade using the previous version's worker passed. Real desktop polkit
 interaction remains unverified; no live user installation was performed.
 See [DEB updates](DEB_UPDATES.md) for privilege and validation boundaries.
 

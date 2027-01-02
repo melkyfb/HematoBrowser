@@ -216,10 +216,57 @@ fn collect_deb(stage:str,tag:str,commit:str)->Option<DebFrame> needs {std.sys.Pr
     .Some(DebFrame{tag:tag.clone(),commit:commit.clone(),digest:digest,bundle:std.bytes.Bytes.into_vec(move bundle),package:std.bytes.Bytes.into_vec(move package),engine:engine})
 }
 
+// A read-only eligibility check: asset names are not a signature proof.
+// Every byte and publisher identity is authenticated only during install.
+fn deb_prerequisites()->u8 needs {std.sys.Process,std.sys.Clock} {
+    if !trusted_deb_verifier() {return 16u8}
+    let .Some(version)=tool("/usr/bin/gh",["--version"],4096u64,2000000000u64) else {return 16u8}
+    if !verifier_version(version) {return 17u8}
+    // Require the fixed installed OS authorization program; no fallback to
+    // a shell, alternate executable, sudo or arbitrary path.
+    if tool("/usr/bin/stat",["--format=%u:%a:%F","--","/usr/bin/pkexec"],256u64,1000000000u64)!=.Some("0:4755:regular file\n") ||
+        tool("/usr/bin/realpath",["-e","--","/usr/bin/pkexec"],256u64,1000000000u64)!=.Some("/usr/bin/pkexec\n") {return 15u8}
+    0u8
+}
+
+fn deb_check(running:str)->str needs {std.sys.Process,std.sys.Clock,std.sys.Fs} {
+    if !trusted_deb_worker() || !installed_deb_runtime() {return "PACKAGE_INVALID\n"}
+    let .Some(installed)=installed_deb() else {return "PACKAGE_INVALID\n"}
+    if installed!=running {return "RESTART_REQUIRED\n"}
+    let .Some(raw)=hemato.updates.release_metadata() else {return "METADATA_FAILED\n"}
+    let .Some(tag)=hemato.updates.newest_release(installed,raw) else {return "CURRENT\n"}
+    if !hemato.updates.has_deb_assets(raw,tag) {return "ASSETS_MISSING\n"}
+    match deb_prerequisites() {
+        0u8=>"READY $tag\n",
+        16u8=>"VERIFIER_MISSING\n",
+        17u8=>"VERIFIER_OLD\n",
+        _=>"NO_AUTH_TOOL\n"
+    }
+}
+
+// pkexec documents 126 for dismissed authentication and 127 for failure
+// to obtain authorization. Preserve those results even if the pipe broke
+// because the user dismissed the dialog before the worker accepted bytes.
+fn deb_authorization_exit(result:std.sys.Exit,complete:bool)->u8 {
+    match result {
+        .Code{code:126u8}=>14u8,
+        .Code{code:127u8}=>15u8,
+        .Code{code:12u8}=>12u8,
+        .Code{code:0u8}=>if complete {0u8} else {13u8},
+        _=>13u8
+    }
+}
+
 fn deb_update(tag:str)->u8 needs {std.sys.Stdio,std.sys.Process,std.sys.Clock,std.sys.Fs} {
-    if !trusted_deb_worker() {std.sys.Stdio.eprintln("System updater is not a root-owned package executable");return 2u8}
+    if !trusted_deb_worker() || !installed_deb_runtime() {std.sys.Stdio.eprintln("System updater or package layout is not trusted");return 2u8}
     let .Some(installed)=installed_deb() else {std.sys.Stdio.eprintln("No matching installed amd64 Debian package");return 2u8}
-    let .Some(commit)=select_deb(installed,tag) else {std.sys.Stdio.eprintln("Selected DEB release unavailable or no longer newest");return 12u8}
+    let .Some(raw)=hemato.updates.release_metadata() else {return 12u8}
+    let .Some(newest)=hemato.updates.newest_release(installed,raw) else {return 10u8}
+    if newest!=tag {return 12u8}
+    if !hemato.updates.has_deb_assets(raw,tag) {return 11u8}
+    let prerequisite=deb_prerequisites()
+    if prerequisite!=0u8 {return prerequisite}
+    let .Some(commit)=hemato.updates.release_commit(tag) else {return 12u8}
     let .Some(stage)=private_stage() else {return 12u8}
     defer {remove_stage(stage)}
     let .Some(frame)=collect_deb(stage,tag,commit) else {std.sys.Stdio.eprintln("DEB download, identity or publisher provenance refused; require trusted gh 2.102+");return 12u8}
@@ -235,10 +282,11 @@ fn deb_update(tag:str)->u8 needs {std.sys.Stdio,std.sys.Process,std.sys.Clock,st
     opts.stdout=.Null
     opts.stderr=.Null
     let child=try {std.sys.spawn_io(cmd,opts)?} catch {_=>return 13u8}
-    if (try child.write_all(bytes.view_of())) is .Err(_) {child.close_stdin();let _=try child.wait();return 13u8}
+    let complete=(try child.write_all(bytes.view_of())).is_ok()
     child.close_stdin()
     let .Ok(result)=try child.wait() else {return 13u8}
-    if !(result is .Code{code:0u8}) {return 13u8}
+    let authorization=deb_authorization_exit(result,complete)
+    if authorization!=0u8 {return authorization}
     if installed_deb()!=.Some(tag.clone()) || !installed_deb_runtime() || !installed_source_matches(commit,engine) {return 13u8}
     // Run a trusted synthetic fixture as the ordinary invoking account,
     // never in the privileged helper and never with a user document.
@@ -293,4 +341,14 @@ test "DEB frame accepts bounded exact bytes and rejects malformed headers" {
     assert decode_frame(std.bytes.of_str("bad")).is_none()
     assert hemato.updates.deb_version("v0.1.0-alpha.3")==.Some("0.1.0~alpha.3")
     assert hemato.updates.deb_version("v0.1.0-alpha.999").is_none()
+}
+
+
+test "DEB authorization result preserves dismissed and denied even on incomplete pipe" {
+    assert deb_authorization_exit(.Code{code:126u8},false)==14u8
+    assert deb_authorization_exit(.Code{code:127u8},false)==15u8
+    assert deb_authorization_exit(.Code{code:12u8},true)==12u8
+    assert deb_authorization_exit(.Code{code:0u8},false)==13u8
+    assert deb_authorization_exit(.Code{code:0u8},true)==0u8
+    assert deb_authorization_exit(.Code{code:13u8},true)==13u8
 }

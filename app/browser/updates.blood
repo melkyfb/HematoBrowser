@@ -1,8 +1,37 @@
 /// Browser chrome delegates advisory discovery to the trusted host package.
 namespace app.browser
 
-fn check_release(installed:str)->str needs {std.sys.Process,std.sys.Clock} {
-    hemato.updates.check_release(installed)
+fn deb_check_message(raw:str,installed:str)->str {
+    if raw.starts_with("READY ") && raw.ends_with("\n") {
+        let tag=raw[6u64..raw.len()-1u64].clone()
+        if hemato.updates.version_rank(tag) is .Some(rank) && hemato.updates.version_rank(installed) is .Some(current) {
+            if rank>current && tag.contains("-alpha.")==installed.contains("-alpha.") {return "Update available: $tag (DEB)"}
+        }
+    }
+    match raw {
+        "CURRENT\n"=>"Update check: no newer eligible DEB release",
+        "PACKAGE_INVALID\n"=>"Update unavailable: installed DEB does not match package manager",
+        "RESTART_REQUIRED\n"=>"Update restart required: running version differs from installed DEB",
+        "METADATA_FAILED\n"=>"Update check failed: HTTPS or metadata",
+        "ASSETS_MISSING\n"=>"Update unavailable: newest release lacks DEB verification assets",
+        "VERIFIER_MISSING\n"=>"Update unavailable: trusted system GitHub CLI required",
+        "VERIFIER_OLD\n"=>"Update unavailable: system GitHub CLI 2.102+ required",
+        "NO_AUTH_TOOL\n"=>"Update unavailable: system administrator authorization unavailable",
+        _=>"Update DEB readiness check failed"
+    }
+}
+
+fn check_release(installed:str)->str needs {std.sys.Env,std.sys.Process,std.sys.Clock} {
+    if !deb_update_supported() {return hemato.updates.check_release(installed)}
+    if hemato.updates.version_rank(installed).is_none() {return "Updates require a versioned installation"}
+    // Only the installed fixed worker may inspect readiness. Its bounded,
+    // strict protocol is advisory; actual package provenance is verified
+    // only after the separate explicit Install DEB action.
+    let cmd=std.sys.command("/opt/hemato-browser/bin/hemato-updater")
+    cmd.args=["--deb-check",installed.clone()]
+    cmd.env=.Some([])
+    let .Some(reply)=hemato.updates.capture_text(cmd,256u64,20000000000u64) else {return "Update DEB readiness check failed"}
+    deb_check_message(reply,installed)
 }
 
 // This process-local value is set only by the installed portable launcher.
@@ -33,18 +62,60 @@ fn deb_update_supported()->bool needs {std.sys.Env} {
 }
 
 fn available_deb_tag(status:str)->Option<str> needs {std.sys.Env} {
-    if !deb_update_supported() || !status.starts_with("Update available: ") || !status.ends_with(" (manual install)") {return .None}
-    let tag=status[18u64..status.len()-17u64].clone()
+    if !deb_update_supported() || !status.starts_with("Update available: ") || !status.ends_with(" (DEB)") {return .None}
+    let tag=status[18u64..status.len()-6u64].clone()
     if hemato.updates.version_rank(tag).is_none() {return .None}
     .Some(tag)
+}
+
+fn deb_install_message(result:std.sys.Exit,tag:str)->str {
+    match result {
+        .Code{code:0u8}=>"Update installed: $tag. Restart browser.",
+        .Code{code:2u8}=>"Update refused: installed DEB identity changed",
+        .Code{code:10u8}=>"Update check: no newer eligible DEB release",
+        .Code{code:11u8}=>"Update refused: verification assets missing",
+        .Code{code:12u8}=>"Update refused: release or package verification failed",
+        .Code{code:13u8}=>"Update not confirmed: package manager or post-install check failed",
+        .Code{code:14u8}=>"Update cancelled: administrator dialog dismissed",
+        .Code{code:15u8}=>"Update not authorized: administrator approval unavailable or denied",
+        .Code{code:16u8}=>"Update unavailable: trusted system GitHub CLI required",
+        .Code{code:17u8}=>"Update unavailable: system GitHub CLI 2.102+ required",
+        _=>"Update not confirmed: worker stopped or returned an unknown result"
+    }
 }
 
 fn install_deb_update(tag:str)->str needs {std.sys.Env,std.sys.Process} {
     if !deb_update_supported() || hemato.updates.version_rank(tag).is_none() {return "Update Debian package unavailable"}
     let cmd=std.sys.command("/opt/hemato-browser/bin/hemato-updater")
     cmd.args=["--deb-update",tag.clone()]
-    // Only fixed native worker output. Do not impose a process timeout that
-    // could interrupt the system package manager after administrator approval.
-    let ok=try {let _=std.sys.Process.run(cmd)?;true} catch {_=>false}
-    if ok {"Update installed: $tag. Restart browser."} else {"Update not confirmed: check package manager; gh 2.102+ and OS approval required"}
+    cmd.env=.Some([])
+    // No browser-side timeout may interrupt an administrator-authorized
+    // package-manager operation; never display raw worker output.
+    let options=std.sys.SpawnOptions.piped()
+    options.stdout=.Null
+    options.stderr=.Null
+    let child=try {std.sys.spawn_io(cmd,options)?} catch {_=>return "Update not confirmed: could not start installed worker"}
+    child.close_stdin()
+    let .Ok(result)=try child.wait() else {return "Update not confirmed: could not read worker result"}
+    deb_install_message(result,tag)
+}
+
+test "DEB readiness accepts only exact newer same-channel protocol" {
+    let old="v0.1.0-alpha.26"
+    assert deb_check_message("READY v0.1.0-alpha.27\n",old)=="Update available: v0.1.0-alpha.27 (DEB)"
+    assert deb_check_message("READY v0.1.0-alpha.26\n",old)=="Update DEB readiness check failed"
+    assert deb_check_message("READY v0.1.0\n",old)=="Update DEB readiness check failed"
+    assert deb_check_message("READY v0.1.0-alpha.27\nEXTRA\n",old)=="Update DEB readiness check failed"
+    assert deb_check_message("CURRENT\n",old)=="Update check: no newer eligible DEB release"
+    assert deb_check_message("VERIFIER_OLD\n",old)=="Update unavailable: system GitHub CLI 2.102+ required"
+    assert deb_check_message("VERIFIER_MISSING\n",old)=="Update unavailable: trusted system GitHub CLI required"
+}
+
+test "DEB user notice distinguishes cancellation authorization and failure" {
+    let tag="v0.1.0-alpha.27"
+    assert deb_install_message(.Code{code:14u8},tag)=="Update cancelled: administrator dialog dismissed"
+    assert deb_install_message(.Code{code:15u8},tag)=="Update not authorized: administrator approval unavailable or denied"
+    assert deb_install_message(.Code{code:12u8},tag)=="Update refused: release or package verification failed"
+    assert deb_install_message(.Code{code:13u8},tag)=="Update not confirmed: package manager or post-install check failed"
+    assert deb_install_message(.Code{code:0u8},tag)=="Update installed: v0.1.0-alpha.27. Restart browser."
 }

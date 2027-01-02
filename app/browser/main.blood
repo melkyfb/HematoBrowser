@@ -350,7 +350,7 @@ fn draw_update_notice(d:u64,win:u64,gc:u64,width:u32,height:u32,status:str) need
     let deb=available_deb_tag(status).is_some() && panel_w>=280u32 && height>=226u32
     rect(d,win,gc,8i32,108i32,panel_w,std.num.min(height-108u32,if managed || deb {118u32} else {90u32}),0x202b38u64)
     let cap=if panel_w>24u32 {(panel_w-24u32).to_u64()/6u64} else {0u64}
-    let lines:Vec<str>=[status.clone(),"Official releases: github.com/melkyfb/HematoBrowser/releases",if managed {"Only verified releases activate on the next launch."} else if deb {"Verify DEB, then approve installation in the OS prompt."} else {"Package or archive: install updates manually. Click to dismiss."}]
+    let lines:Vec<str>=[status.clone(),"Official releases: github.com/melkyfb/HematoBrowser/releases",if managed {"Only verified releases activate on the next launch."} else if deb_update_supported() {if deb {"Verify DEB, then approve installation in the OS prompt."} else {"DEB updates need explicit approval. Click to dismiss."}} else {"Package or archive: install updates manually. Click to dismiss."}]
     for i in 0u64..lines.len() {
         let line=lines[i]
         let y=130u64+24u64*i
