@@ -31,7 +31,7 @@ printf x >> "$work/corrupt.bin"
 if "$work/corrupt.bin" --install-dir "$work/corrupt"; then echo 'Accepted altered installer'; exit 1; fi
 test ! -e "$work/corrupt"
 for path in "$work/deb/opt/hemato-browser" "$work/rpm/opt/hemato-browser" "$target"; do
-    for file in SOURCE_COMMIT SOURCE_BLOODIUM_COMMIT RELEASES.md licenses/Liberation-OFL-1.1.txt bin/hemato-browser bin/hemato-headless bin/hemato-session-renderer bin/hemato-network bin/hemato-embed-demo examples/embedded-local.html run-embedded-demo.sh; do
+    for file in SOURCE_COMMIT SOURCE_BLOODIUM_COMMIT RELEASES.md licenses/Liberation-OFL-1.1.txt bin/hemato-browser bin/hemato-updater bin/hemato-headless bin/hemato-session-renderer bin/hemato-network bin/hemato-embed-demo examples/embedded-local.html run-embedded-demo.sh; do
         cmp "$bundle/$file" "$path/$file"
     done
     "$path/bin/hemato-headless" --dump-dom "$path/examples/hello.html" > "$work/dom"
@@ -42,7 +42,12 @@ for path in "$work/deb/opt/hemato-browser" "$work/rpm/opt/hemato-browser" "$targ
     test -x "$path/run-embedded-demo.sh"
     test "$(cat "$path/INSTALLER_VERSION")" = "$version"
 done
+test "$(cat "$target/PORTABLE_MANAGED")" = hemato-portable-v1
+test "$(stat -c '%a' "$target")" = 700
+"$target/run-browser.sh" --update-status | grep -F 'Auto: disabled'
 for path in "$work/deb" "$work/rpm"; do
+    test ! -e "$path/opt/hemato-browser/PORTABLE_MANAGED"
+    if "$path/opt/hemato-browser/run-browser.sh" --enable-auto-update; then echo 'Package-managed install accepted portable activation'; exit 1; fi
     test -x "$path/usr/bin/hemato-browser"
     "$path/usr/bin/hemato-headless" --dump-dom "$path/opt/hemato-browser/examples/hello.html" > "$work/dom"
     desktop-file-validate "$path/usr/share/applications/hemato-browser.desktop"

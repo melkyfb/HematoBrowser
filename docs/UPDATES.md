@@ -1,13 +1,102 @@
 # Distribution and automatic update architecture
 
-**Status: explicit Linux release discovery only.** The native browser's
-Update control (or Ctrl+Shift+U) checks the installed channel on demand.
-There is no background updater, privileged download/execution or
-repository enrolment.
-Installers are unsigned. GitHub releases are the authoritative release
-location, not a replacement for a cryptographic update trust root.
+**Status: opt-in authenticated Linux portable activation plus advisory
+discovery.** The native Update panel (Ctrl+Shift+U) checks the installed
+channel and offers Enable auto / Disable auto when launched from a managed
+per-user BIN installation. Enabling automatic updates checks on the next
+launch; it never replaces the executable of a running browser. Linux
+DEB/RPM, manually extracted archives, and Windows remain advisory/manual.
+There is no privileged background updater or package-manager enrolment.
+Other package formats are unsigned. GitHub releases are the distribution origin. Tagged workflow releases now
+attach GitHub/Sigstore build provenance for the validated Linux archive
+(and portable BIN); SHA-256 alone is not publisher authentication.
 
-## Current Linux checkpoint
+## Managed portable installation and trusted update policy
+
+A new BIN installation creates a private user-owned root (0700), with a
+managed-install marker. Existing flat archives, older BIN installations and
+system package payloads do not silently enroll. Install the new BIN in a
+new directory once, then either click **Update → Enable auto** in the
+browser or use the launcher:
+
+```sh
+./run-browser.sh --enable-auto-update
+./run-browser.sh --update-status
+./run-browser.sh --update-now
+./run-browser.sh --disable-auto-update
+./run-browser.sh --rollback
+```
+
+The explicit opt-in is stored locally. Normal launch checks the highest
+accepted version against the newest eligible GitHub release in the same
+channel, preserving the prior version on network, verifier, integrity,
+archive, disk, or smoke-test failure. `--update-now` is an explicit
+one-shot transaction; restart the browser afterwards. Rollback selects the
+previous retained local version, disables automatic updates and does not
+lower the highest-version watermark.
+
+### Trusted verification
+
+- Use a **system-installed GitHub CLI 2.102.0 or newer** at `/usr/bin/gh`,
+  from the user's independently trusted package distribution. The worker
+  never downloads its own verifier, searches PATH, reads the user's
+  existing GitHub CLI configuration, or requests a token. Older versions
+  are refused, including the patched
+  [case-sensitive ref check](https://github.com/cli/cli/security/advisories/GHSA-4mq3-hpgx-9cx8).
+- The tagged release job waits on Linux and Windows build/installer tests,
+  verifies the archive SHA-256 and exact `INSTALLER_VERSION` /
+  `SOURCE_COMMIT`, then generates a keyless GitHub Actions build
+  provenance attestation using a pinned action and OIDC. Release publishing
+  verifies that bundle before exposing the archive and
+  `.sigstore.json` companion. No private signing secret is introduced.
+- The native worker accepts only the fixed public repository, its
+  immutable ID **1519974709**, exact release workflow
+  `.github/workflows/distributions.yml`, exact tag ref and resolved
+  commit SHA, SLSA provenance predicate, and GitHub-hosted runner.
+  GitHub CLI's built-in Sigstore trust roots authenticate the bundle;
+  `--bundle` avoids account access, and a new private HOME/config/cache
+  plus empty inherited environment prevent credentials/proxy leakage.
+  See [GitHub verification policy](https://cli.github.com/manual/gh_attestation_verify)
+  and [repository ID guidance](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/verify-attestations-offline).
+- Each release asset uses an exact HTTPS GitHub download path, with at most
+  one redirect to `release-assets.githubusercontent.com`, no credentials
+  or proxy, bounded transfer time, 64 MiB compressed archive, 4 MiB bundle,
+  and 512-byte digest. The expected checksum is parsed with the exact
+  filename and the bytes hashed by system sha256sum; only then is the
+  independently authenticated provenance accepted.
+- A release with no bundle (including historical unsigned alphas) is
+  refused for automatic installation. The checker does not backtrack to
+  an older signed release or trust the bundle's own unverified claims.
+
+### Staging and activation
+
+The native updater exclusively stages to a fresh private user-owned
+directory. After authenticating bytes, it bounds decompression to 128 MiB
+and preflights the entire tar tree (256 members maximum, regular files and
+directories only, no links, special files, extended records, duplicate
+paths, traversal, conflicting ancestors or setuid modes). The exact
+version and authenticated source commit plus a valid engine stamp and
+required executables must be present. Native extraction applies restrictive
+permissions and never interprets archive owners. A bounded local headless
+smoke test uses only the verified bundled synthetic fixture.
+
+The launcher holds an exclusive per-root lock, moves the verified candidate
+into an immutable new version directory, then atomically replaces a single
+state file containing active, previous and highest accepted version. The
+original payload and previous version remain local; existing versions are
+never overwritten. Failed or interrupted staging cannot change the active
+pointer. Explicit rollback restores the previous local version only. This
+checkpoint does not claim full power-loss durability or automatic
+post-launch health recovery; the previous version is available for manual
+rollback.
+
+The trusted initial installer must be obtained and independently verified
+by the user. The signing policy authenticates the accepted GitHub workflow
+and repository, not protection against a compromised authorized workflow
+or maintainer. Tagged release protection, workflow review and future
+supply-chain audit remain necessary.
+
+## Advisory discovery (all Linux installation formats)
 
 - The browser-owned Update button and Ctrl+Shift+U show a native outcome
   panel and the official GitHub release page. A versioned installation
@@ -38,11 +127,10 @@ location, not a replacement for a cryptographic update trust root.
   extraction, package manager invocation or installation occur. Users
   must manually obtain and verify the artifacts at the
   [official release page](https://github.com/melkyfb/HematoBrowser/releases).
-- Unsigned discovery metadata is advisory, not an authenticated publisher
-  manifest. A matching SHA-256 companion indicates that a digest is
-  available; it does not verify downloaded bytes or authenticate a
-  publisher. Windows update discovery and authenticated automatic
-  activation remain future work.
+- Advisory metadata alone is never installation authorization. The
+  separate managed portable worker enforces the authenticated provenance
+  and staging gates above. Windows activation and signed package-manager
+  updates remain future work.
 
 ## Decisions
 
@@ -80,12 +168,13 @@ location, not a replacement for a cryptographic update trust root.
 | --- | --- |
 | DEB | Signed APT repository metadata/keys, immutable package versions and normal APT upgrade. Provide an explicit repository enrollment command; no automatic key download/trust. |
 | RPM | Signed RPM and DNF repository metadata with an explicitly installed trusted key and normal DNF upgrade. Verify support on target distributions independently. |
-| Portable BIN | Download a signed release into private staging, verify before extraction, validate manifest and run a trusted-fixture smoke check. Install in a fresh versioned directory; atomically switch a launcher only after success; retain the previous validated version for recovery. |
+| Portable BIN | Implemented for new managed installations: verified archive provenance + SHA-256, private staging, native extraction and smoke test, atomic active/previous/highest state, explicit opt-in and rollback. |
 | Windows MSI/EXE | Authenticode-sign MSI, bootstrapper and executable payloads. Verify publisher, signed manifest, channel and version. Hand the locally verified MSI/EXE to Windows Installer with the normal consent/UAC boundary. Use rollback and versioned stable upgrade identities, with no hidden elevation. |
 
 Keep normal downloads available for users who disable background checks.
-The current BIN intentionally refuses an existing path; portable upgrade
-and rollback metadata are not implemented. The current MSI and Burn EXE
+The current BIN continues to refuse overwriting an existing path; the
+managed launcher performs authenticated updates in new version directories.
+The current MSI and Burn EXE
 already carry stable family upgrade identities, but code-signing, trust
 bootstrap and verified automatic update hand-off remain future work.
 
@@ -106,5 +195,8 @@ bootstrap and verified automatic update hand-off remain future work.
    interface first; only then consider opt-in automatic downloads and
    explicit installation, with consent rules and recovery clearly visible.
 
-Until those gates pass, the only supported release workflow is manual,
-from the release page, with the matching SHA-256 and explicit installation.
+The first portable authenticity, private staging and atomic activation
+gates are implemented. DEB/RPM and Windows remain manual until their
+platform trust/activation and recovery gates pass. Historical releases
+without provenance and installations without a supported trusted GitHub
+CLI remain ineligible for automatic activation.

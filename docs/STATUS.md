@@ -640,3 +640,16 @@ Escape during an accepted pending input deliberately retires the renderer and di
 The host pins standalone Bloodium main `a98d873c357b07b3ff76f767b8d914becec2b111` including PRs #10 and #11. The renderer recognizes independent inherited `text-align-last: auto | start | end | left | right | center | justify`; final and forced-break lines use explicit alignment, soft-wrapped lines follow `text-align`, and default auto retains start-aligned final lines for justified content. The horizontal LTR subset still excludes complete CSS Text parity.
 
 The engine now permits one cooperative old-document input and one replacement candidate in the same view. A committed replacement supersedes old input, reaps its renderer and exposes exactly one stale-frame completion which must be consumed or cancelled before a new input may start; old response/link intent cannot be published after the new generation. The Linux release gate exercises the standalone interleaving regression. HematoBrowser's existing native scheduler does not yet use the newly available same-view interleaving API: it retains cooperative input in idle views and compatible synchronous old-document input during candidate reload. No product behavior, lockfile, workspace dependencies, networking privilege or remote script policy changes in this pin.
+
+
+## Authenticated portable update activation
+
+Linux managed BIN installs can opt in from the native Update panel or
+launcher. On the next launch the native host updater discovers the newest
+same-channel release, binds the exact GitHub repository ID, release workflow,
+tag and commit through verified Sigstore build provenance, checks SHA-256,
+preflights and extracts a bounded private tar tree, and smoke-tests the
+candidate. The launcher atomically commits one active/previous/highest state,
+retains the prior version and supports explicit rollback. Historical unsigned
+releases, obsolete GitHub CLI, and package-manager installs fail closed for
+automatic installation. See [UPDATES.md](UPDATES.md).
