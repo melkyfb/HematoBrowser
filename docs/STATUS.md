@@ -897,3 +897,23 @@ In the explicitly trusted local script laboratory, document/element click dispat
 The current host pins standalone Bloodium main `3c0d5a432593153f33274feede29347eb2e0946a`, incorporating PRs #26 and #27. Optional BEF LocalBundle accepts bounded in-memory HTML, CSS, supported images and fonts with canonical relative literal resource keys. Cooperative bundle load/resume and fleet worker admission validate envelopes before spawn; malformed bundles consume no attempted generation. No path resolution, filesystem or network acquisition, remote href or JavaScript authority is added. The resource-bearing local mode remains static, and the existing host still uses its plain trusted HTML APIs. Native bundle fixtures cover CSS/PNG geometry, resize, scroll, parked restoration, peer continuity, malformed envelopes and reaping.
 
 Trusted-local classic scripts now observe loading before the list completes, interactive through readystatechange/DOMContentLoaded, and complete through readystatechange, Window load and initial non-restored pageshow, with bounded stable Window listener registration/dispatch and no late replay. Injected content realms start complete without fabricated load. Native headless and persistent input plus optional isolated Firefox reference match six interior paint samples; the script-disabled path remains static. These two upstream fixtures are mandatory Linux release gates. Streaming, asynchronous/deferred resource loading, full event loop, unload and BFCache are not implemented; public HTTPS remains static. The native DEB readiness/authorization flow and guarded worker UI are unchanged by this pin.
+
+
+## Typed local host navigation
+
+The native single trusted-local view displays Home/Demo/Blocked without
+following. The four-slot trusted-local fleet peeks the exact current
+quiescent frame notice through BEF and shows a typed header/title. Ctrl+Enter
+is the only explicit host follow gesture, after the frame input fence; it
+can replace only the selected view using caller-supplied Home HTML or the
+fixed static host Demo document through guarded replacement and worker
+budget admission. Blocked/foreign/stale/busy/parked notices cannot become
+commands. The committed source is per-tab and changes only after accepted
+replacement pixels; reload and explicit suspension/restore use that source.
+Denied budget keeps the exact notice available for explicit retry; cancellation
+and failed replacement retain the prior source. Native X11 tests use actual
+renderers, header/title intents, selected peer switches, pixel and PID checks,
+local navigation, budget, cancellation/failure and scroll/park/restore. No
+URL resolution, arbitrary path, resource acquisition, remote script or
+public-web behavior is enabled. The trusted resource-bundle API remains an
+independent host integration opportunity.

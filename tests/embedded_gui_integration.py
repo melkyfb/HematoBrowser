@@ -148,9 +148,9 @@ try:
     until(p,lambda: "navigation blocked" in window_title(w),"external link not reported blocked")
     assert child_ids(p)==[pid] and pixel(w,250,150)==0x123456
     click(w,10,60)
-    # The next click is also an intent, never local-app navigation.
-    time.sleep(.1)
-    assert child_ids(p)==[pid] and "navigation blocked" in window_title(w)
+    # The next validated local suggestion is typed but never followed in single-view mode.
+    until(p,lambda:"Local Demo suggested" in window_title(w),"single-view Demo suggestion not shown")
+    assert child_ids(p)==[pid]
     assert pixel(w,250,150)==0x123456
     print("ok - link intents cannot open URLs or replace the embedded document")
 
@@ -1029,6 +1029,159 @@ try:
 finally:
     if p.poll() is None:p.terminate()
     p.wait(timeout=5)
+
+# Typed navigation notices are scoped to the actual selected frame. A click
+# alone cannot follow even a registered local suggestion. Explicit Ctrl+Enter
+# follows only Home/Demo, then reload and park/restore retain chosen source.
+p,w=launch(RENDERER,mode="--embedded-local-tabs")
+try:
+    until(p,lambda:len(child_ids(p))==2 and pixel(w,250,200)==0x123456,"local navigation startup missing")
+    initial=set(child_ids(p));time.sleep(.1)
+    click(w,10,52)
+    until(p,lambda:"Navigation blocked" in window_title(w),"blocked navigation notice missing")
+    key(w,0xff0d,4);time.sleep(.15)
+    assert set(child_ids(p))==initial and pixel(w,250,200)==0x123456,"blocked notice acquired a renderer"
+    click(w,10,92)
+    until(p,lambda:"Local Demo suggested" in window_title(w),"Demo typed navigation notice missing")
+    assert set(child_ids(p))==initial and pixel(w,250,200)==0x123456,"local intent followed automatically"
+    key(w,50,4)
+    until(p,lambda:"Local Demo suggested" not in window_title(w) and pixel(w,140,4)==0x31465a,"notice leaked to peer")
+    key(w,0xff0d,4);time.sleep(.15)
+    assert set(child_ids(p))==initial
+    key(w,49,4)
+    until(p,lambda:"Local Demo suggested" in window_title(w),"exact selected notice lost")
+    time.sleep(.1);key(w,0xff0d,4)
+    until(p,lambda:len(child_ids(p))==2 and set(child_ids(p))!=initial and pixel(w,250,200)==0x31566a,"explicit Demo did not navigate registered source")
+    retired=(initial-set(child_ids(p))).pop();reap_assert(retired)
+    peer=(initial&set(child_ids(p))).pop();demo=(set(child_ids(p))-initial).pop()
+    assert "Local Demo suggested" not in window_title(w),"stale suggestion survived replacement"
+    key(w,114,4)
+    until(p,lambda:len(child_ids(p))==2 and demo not in child_ids(p) and pixel(w,250,200)==0x31566a,"reload lost committed Demo source")
+    reap_assert(demo);reloaded=(set(child_ids(p))-{peer}).pop()
+    time.sleep(.1);click(w,10,52)
+    until(p,lambda:"Local Home suggested" in window_title(w),"Home suggestion missing")
+    click(w,250,200,5)
+    until(p,lambda:"Local Home suggested" not in window_title(w) and pixel(w,250,260)==0x536e7c,"later scroll did not invalidate Home notice")
+    key(w,0xff0d,4);time.sleep(.15)
+    assert set(child_ids(p))=={peer,reloaded},"stale Home notice followed"
+    key(w,50,4)
+    until(p,lambda:pixel(w,250,200)==0x123456,"Demo navigation affected peer source")
+    key(w,115,5)
+    until(p,lambda:child_ids(p)==[peer] and pixel(w,4,4)==0x35304a,"Demo park did not reap exact worker")
+    reap_assert(reloaded)
+    key(w,49,4)
+    until(p,lambda:len(child_ids(p))==2 and pixel(w,250,260)==0x536e7c and "Local Home suggested" not in window_title(w),"Demo restore lost source or scroll")
+    resumed=(set(child_ids(p))-{peer}).pop()
+    click(w,250,200,4)
+    until(p,lambda:pixel(w,250,200)==0x31566a,"Demo reverse scroll failed")
+    time.sleep(.1);click(w,10,52)
+    until(p,lambda:"Local Home suggested" in window_title(w),"new Home intent missing")
+    time.sleep(.1);key(w,0xff0d,4)
+    until(p,lambda:len(child_ids(p))==2 and resumed not in child_ids(p) and pixel(w,250,200)==0x123456,"explicit Home did not restore caller HTML")
+    reap_assert(resumed);home=(set(child_ids(p))-{peer}).pop()
+    close(p,w)
+    for child in initial|{demo,reloaded,resumed,home}:reap_assert(child)
+    print("ok - native typed local Home/Demo/Blocked scoped to exact selected frame; explicit follow, source reload/park/restore, stale refusal and peer continuity")
+finally:
+    if p.poll() is None:p.terminate()
+    p.wait(timeout=5)
+
+# A registered local navigation must use the same admission ceiling; a
+# refused candidate keeps the exact current notice usable for manual retry.
+p,w=launch(RENDERER,mode="--embedded-local-tabs",extra=("2",))
+try:
+    until(p,lambda:len(child_ids(p))==2 and pixel(w,250,200)==0x123456,"budget intent startup missing")
+    before=set(child_ids(p));time.sleep(.1);click(w,10,92)
+    until(p,lambda:"Local Demo suggested" in window_title(w),"budget Demo intent absent")
+    time.sleep(.1);key(w,0xff0d,4)
+    until(p,lambda:"Ctrl+Enter retries local intent" in window_title(w),"local follow budget denial not shown")
+    assert set(child_ids(p))==before and pixel(w,250,200)==0x123456
+    key(w,115,5)
+    until(p,lambda:len(child_ids(p))==1 and "Local Demo suggested" in window_title(w),"manual sleep lost selected local intent")
+    peer=(before-set(child_ids(p))).pop();reap_assert(peer)
+    time.sleep(.1);key(w,0xff0d,4)
+    until(p,lambda:len(child_ids(p))==1 and pixel(w,250,200)==0x31566a,"guarded local budget retry failed")
+    demo=child_ids(p)[0];assert demo not in before
+    key(w,50,4)
+    until(p,lambda:len(child_ids(p))==2 and pixel(w,250,200)==0x123456,"parked peer restore failed after local navigation")
+    resumed=(set(child_ids(p))-{demo}).pop();close(p,w)
+    for child in before|{demo,resumed}:reap_assert(child)
+    print("ok - native explicit local navigation obeys worker budget, retains exact notice and peer source after manual retry")
+finally:
+    if p.poll() is None:p.terminate()
+    p.wait(timeout=5)
+
+# Cancel/failure of an explicit local navigation must not change committed
+# source. Subsequent ordinary reload must use the original Home document.
+with tempfile.TemporaryDirectory(prefix="bef-local-follow-candidate-") as tmp:
+    root=Path(tmp);counter=root/'count';counter.write_text('0')
+    wrapper=root/'renderer'
+    wrapper.write_text("#!/usr/bin/python3\n"+f"""
+import fcntl, os, time, sys
+from pathlib import Path
+counter=Path({str(counter)!r})
+with counter.open('r+') as f:
+    fcntl.flock(f,fcntl.LOCK_EX)
+    n=int(f.read())+1; f.seek(0); f.truncate(); f.write(str(n));f.flush()
+if n==3: time.sleep(20)
+if n==5: sys.exit(1)
+os.execv({str(RENDERER)!r},[{str(RENDERER)!r}])
+""")
+    wrapper.chmod(0o700)
+    p,w=launch(wrapper,mode="--embedded-local-tabs")
+    try:
+        until(p,lambda:len(child_ids(p))==2 and pixel(w,250,200)==0x123456,"cancel follow startup missing")
+        initial=set(child_ids(p));time.sleep(.1);click(w,10,92)
+        until(p,lambda:"Local Demo suggested" in window_title(w),"cancel Demo intent missing")
+        time.sleep(.1);key(w,0xff0d,4)
+        until(p,lambda:len(child_ids(p))==3,"explicit candidate did not start")
+        cancelled=(set(child_ids(p))-initial).pop()
+        key(w,0xff0d,4);time.sleep(.15);assert len(child_ids(p))==3
+        key(w,0xff1b)
+        until(p,lambda:set(child_ids(p))==initial and pixel(w,250,200)==0x123456,"cancel changed Home frame")
+        reap_assert(cancelled)
+        key(w,114,4)
+        until(p,lambda:len(child_ids(p))==2 and set(child_ids(p))!=initial and pixel(w,250,200)==0x123456,"reload after cancelled Demo did not use Home")
+        second=set(child_ids(p));time.sleep(.1);click(w,10,92)
+        until(p,lambda:"Local Demo suggested" in window_title(w),"failure Demo intent missing")
+        time.sleep(.1);key(w,0xff0d,4)
+        until(p,lambda:counter.read_text()=='5' and pixel(w,250,200)==0x123456 and "Local Demo suggested" not in window_title(w),"failed Demo candidate did not retain Home")
+        until(p,lambda:set(child_ids(p))==second,"failed Demo owned extra child")
+        key(w,114,4)
+        until(p,lambda:len(child_ids(p))==2 and set(child_ids(p))!=second and pixel(w,250,200)==0x123456,"reload after failed Demo did not use Home")
+        final=set(child_ids(p));close(p,w)
+        for child in initial|second|final|{cancelled}:reap_assert(child)
+        print("ok - native cancelled/failed explicit local replacement preserves committed source, duplicate follow refused")
+    finally:
+        if p.poll() is None:p.terminate()
+        p.wait(timeout=5)
+
+if os.environ.get("BEF_LOCAL_NOTICE_SCREENSHOT"):
+    fixture=(Path(__file__).resolve().parents[1]/"examples/embedded-local.html").read_bytes()
+    # Registered demo suggestion uses actual rendered link with declared local
+    # destination, appended above the packaged example for visible evidence.
+    fixture=b'<a style="display:block;width:200px;height:32px;background:#224466;color:white" href="about:demo">Suggest registered Demo</a>'+fixture
+    p,w=launch(RENDERER,fixture,mode="--embedded-local-tabs")
+    try:
+        until(p,lambda:len(child_ids(p))==2 and pixel(w,4,4)==0x31465a,"notice screenshot startup missing")
+        time.sleep(.1);click(w,12,48)
+        until(p,lambda:"Local Demo suggested" in window_title(w),"notice screenshot did not receive typed suggestion")
+        img=x.XGetImage(d,w,0,0,800,632,0xffffffff,2)
+        assert img
+        raw=bytearray()
+        for yy in range(632):
+            raw.append(0)
+            for xx in range(800):
+                rgb=x.XGetPixel(img,xx,yy)
+                raw.extend(((rgb>>16)&255,(rgb>>8)&255,rgb&255))
+        x.XDestroyImage(img)
+        def chunk(kind,data):
+            return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data)&0xffffffff)
+        Path(os.environ["BEF_LOCAL_NOTICE_SCREENSHOT"]).write_bytes(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",800,632,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(raw))+chunk(b"IEND",b""))
+        close(p,w)
+    finally:
+        if p.poll() is None:p.terminate()
+        p.wait(timeout=5)
 
 if os.environ.get("BEF_BUDGET_SCREENSHOT"):
     fixture=(Path(__file__).resolve().parents[1]/"examples/embedded-local.html").read_bytes()

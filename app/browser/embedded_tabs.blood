@@ -19,6 +19,20 @@ enum FleetNotice {
     DisposalRejected{reason:bloodium.embed.DisposalRejection}
 }
 
+// The only two host-registered documents. No href, path, external source or
+// code is accepted from the renderer; Home is the original trusted stdin
+// document, Demo is this fixed static native-host fixture.
+@derive(Copy, Eq)
+enum FleetSource { Home, Demo }
+
+fn fleet_source_html(source:FleetSource,home:str)->str {
+    if source==FleetSource.Home {return home.clone()}
+    """
+    <style>html,body{margin:0;background:#18394c;color:#e8f0f5}a{display:block;width:160px;height:40px;background:#224466;color:#fff}#top{height:220px;background:#31566a}#bottom{height:900px;background:#536e7c}</style>
+    <a href="about:home">Return to Home</a><div id="top"><h1>Registered Local Demo</h1><p>Static trusted host document. Select Home, then Ctrl+Enter to return.</p></div><div id="bottom">Scroll and suspend this local document.</div>
+    """
+}
+
 @derive(Copy)
 struct FleetTab {
     id:Option<bloodium.embed.ViewIdentity>
@@ -30,13 +44,14 @@ struct FleetTab {
     loading:bool
     input:bool
     accepting:bool
-    blocked:bool
     fence:bool
     notice:FleetNotice
+    source:FleetSource
+    pending_source:Option<FleetSource>
 }
 
 fn empty_fleet_tab()->FleetTab {
-    FleetTab{id:.None,surface:.None,token:.None,saved:.None,scroll:0u16,max_scroll:0u16,loading:false,input:false,accepting:false,blocked:false,fence:false,notice:.Clear}
+    FleetTab{id:.None,surface:.None,token:.None,saved:.None,scroll:0u16,max_scroll:0u16,loading:false,input:false,accepting:false,fence:false,notice:.Clear,source:.Home,pending_source:.None}
 }
 
 fn fleet_admit(mut tab:FleetTab,admission:bloodium.embed.LoadAdmission) {
@@ -134,7 +149,7 @@ fn fleet_tab_resume(mut fleet:bloodium.embed.Fleet,mut tab:FleetTab,html:str,lim
     tab.token=.None
     tab.fence=true
     if saved.token.view!=id || bloodium.embed.fleet_suspended_view(fleet,id)!=.Some(saved) {return}
-    fleet_admit(mut tab,bloodium.embed.fleet_begin_resume_if_parked(mut fleet,id,saved.token,html,limit))
+    fleet_admit(mut tab,bloodium.embed.fleet_begin_resume_if_parked(mut fleet,id,saved.token,fleet_source_html(tab.source,html),limit))
 }
 
 /// Selecting an empty stable slot creates a fresh ViewIdentity; selecting
@@ -213,7 +228,7 @@ fn fleet_tab_accept(d:u64,visual:u64,gc:u64,mut tab:FleetTab,move outcome:bloodi
             }
             tab.token=.Some(frame.token)
             tab.scroll=frame.scroll;tab.max_scroll=frame.max_scroll
-            tab.accepting=true;tab.blocked=frame.navigation_blocked
+            tab.accepting=true
         },
         .LoadFailed | .RendererLost | .Rejected{reason:_}=>{tab.accepting=false}
     }
@@ -245,9 +260,51 @@ fn fleet_notice_text(notice:FleetNotice)->str {
     }
 }
 
+// Read the notice only for the currently accepted, quiescent frame. The
+// engine owns the one-slot notice; no host copy survives a changed frame.
+fn fleet_local_notice(fleet:bloodium.embed.Fleet,tab:FleetTab)->Option<bloodium.embed.NavigationNotice> {
+    if !tab.accepting || tab.loading || tab.input || tab.saved.is_some() {return .None}
+    let .Some(id)=tab.id else {return .None}
+    let .Some(token)=tab.token else {return .None}
+    if token.view!=id {return .None}
+    let .Some(notice)=bloodium.embed.fleet_navigation_notice(fleet,id,token) else {return .None}
+    if notice.token!=token {return .None}
+    .Some(notice)
+}
+
+fn fleet_navigation_text(notice:Option<bloodium.embed.NavigationNotice>)->str {
+    let .Some(value)=notice else {return ""}
+    match value.kind {
+        .Home=>"Local Home suggested; Ctrl+Enter opens registered Home",
+        .Demo=>"Local Demo suggested; Ctrl+Enter opens registered Demo",
+        .Blocked=>"Navigation blocked; no destination opened"
+    }
+}
+
+fn fleet_follow_local(mut fleet:bloodium.embed.Fleet,mut tab:FleetTab,home:str,limit:u64) needs {std.sys.Process,std.sys.Clock} {
+    // Explicit Ctrl+Enter on selected tab only: use the engine's exact
+    // token guarded replacement and existing budget admission, never a URL.
+    if tab.fence {return}
+    let .Some(notice)=fleet_local_notice(fleet,tab) else {return}
+    let source=match notice.kind {
+        .Home=>FleetSource.Home,
+        .Demo=>FleetSource.Demo,
+        .Blocked=>return
+    }
+    let .Some(id)=tab.id else {return}
+    let result=bloodium.embed.fleet_begin_replace_if_current(mut fleet,id,notice.token,fleet_source_html(source,home),limit)
+    fleet_admit(mut tab,result)
+    if result is .Result{result:.Started} {tab.pending_source=.Some(source)}
+}
+
 fn fleet_tabs_present(d:u64,win:u64,gc:u64,tabs:[FleetTab],active:u64,width:u32,height:u32,fleet:bloodium.embed.Fleet,limit:u64) needs {X11} {
     let owned=bloodium.embed.fleet_snapshot(fleet).owned_workers
-    let notice=fleet_notice_text(tabs[active].notice)
+    let typed=fleet_local_notice(fleet,tabs[active])
+    let intent=fleet_navigation_text(typed)
+    let status=if tabs[active].notice is .BudgetFull{owned,limit} && typed is .Some(value) && value.kind!=bloodium.embed.LocalNavigation.Blocked {
+        "Worker limit $owned/$limit reached. Sleep or close a tab; Ctrl+Enter retries local intent."
+    } else {fleet_notice_text(tabs[active].notice)}
+    let notice=if status.is_empty() {intent.clone()} else if intent.is_empty() {status.clone()} else {"$status | $intent"}
     let title=if notice.is_empty() {"HematoBrowser - BEF trusted local tabs | Workers $owned/$limit"} else {"HematoBrowser - BEF trusted local tabs | Workers $owned/$limit | $notice"}
     provide {std.mem.Arena} {
         let .Ok(c)=try std.ffi.CStr.from_str(title) else {return}
@@ -264,9 +321,12 @@ fn fleet_tabs_present(d:u64,win:u64,gc:u64,tabs:[FleetTab],active:u64,width:u32,
         } else if i==active {0x31465au64} else {0x202c39u64}
         rect(d,win,gc,left.to_i32(),0i32,std.num.min((tw-2u64).to_u32(),width-left),std.num.min(height,FLEET_TAB_BAR),color)
         let compact=tw<112u64
+        let typed=fleet_local_notice(fleet,tabs[i])
         let status=if tabs[i].id.is_none() {if compact {"New +"} else {"New tab +"}} else if tabs[i].notice is .BudgetFull{..} {if compact {"Limit"} else {"Budget full"}} else if tabs[i].saved.is_some() {
             if tabs[i].loading {if compact {"Restore"} else {"Restoring"}} else {if compact {"Sleep"} else {"Sleeping"}}
-        } else if tabs[i].loading {"Loading"} else if tabs[i].input {"Busy"} else if !tabs[i].accepting {"Retry"} else if tabs[i].blocked {"Blocked"} else {if compact {"Local"} else {"Local preview"}}
+        } else if tabs[i].loading {"Loading"} else if tabs[i].input {"Busy"} else if !tabs[i].accepting {"Retry"} else if typed is .Some(value) {
+            match value.kind {.Home=>if compact {"Home"} else {"Home intent"},.Demo=>if compact {"Demo"} else {"Demo intent"},.Blocked=>"Blocked"}
+        } else if tabs[i].source==FleetSource.Demo {if compact {"Demo"} else {"Local Demo"}} else {if compact {"Local"} else {"Local preview"}}
         let title="${i+1u64} $status"
         label(d,win,gc,left.to_i32()+8i32,20i32,title,0xe5edf5u64)
         if tabs[i].id.is_some() && left.to_u64()+tw-18u64<width.to_u64() {
@@ -292,6 +352,12 @@ fn fleet_tabs_present(d:u64,win:u64,gc:u64,tabs:[FleetTab],active:u64,width:u32,
     let meter_left=new_left+FLEET_NEW_WIDTH+8u64
     if width.to_u64()>=meter_left+60u64 {
         label(d,win,gc,meter_left.to_i32(),20i32,"$owned/$limit",0xbac7d5u64)
+    }
+    // In wide windows the keyboard hint is visible in client chrome as
+    // well as the window title; narrow windows retain the title/shortcut.
+    if width.to_u64()>=meter_left+210u64 && typed is .Some(value) {
+        let hint=match value.kind {.Home=>"Ctrl+Enter opens Home",.Demo=>"Ctrl+Enter opens Demo",.Blocked=>"Navigation blocked"}
+        label(d,win,gc,(meter_left+50u64).to_i32(),20i32,hint,0xe5edf5u64)
     }
     if height<=FLEET_TAB_BAR {let _=X11.flush(d);return}
     let area=height-FLEET_TAB_BAR
@@ -421,7 +487,10 @@ fn fleet_tabs_window(mut fleet:bloodium.embed.Fleet,renderer:str,html:str,limit:
             .Load{view,outcome}=>{
                 if fleet_tab_index(tabs,view) is .Some(i) {
                     tabs[i].loading=false;tabs[i].fence=true
+                    let next_source=tabs[i].pending_source
+                    tabs[i].pending_source=.None
                     fleet_tab_accept(d,visual,gc,mut tabs[i],move outcome)
+                    if tabs[i].accepting && next_source is .Some(source) {tabs[i].source=source}
                     fleet_tabs_present(d,win,gc,tabs,active,width,height,fleet,limit)
                 }
             },
@@ -462,13 +531,15 @@ fn fleet_tabs_window(mut fleet:bloodium.embed.Fleet,renderer:str,html:str,limit:
                 if tabs[index].id.is_some() {fleet_tab_choose(mut fleet,mut tabs,mut active,index,renderer,html,limit)}
             } else if (modifiers&5u64)==5u64 && (keysym==115u64 || keysym==83u64) {
                 fleet_tab_sleep_other(mut fleet,mut tabs,active)
+            } else if (modifiers&4u64)!=0u64 && keysym==0xff0du64 {
+                fleet_follow_local(mut fleet,mut tabs[active],html,limit)
             } else if (modifiers&4u64)!=0u64 && (keysym==114u64 || keysym==82u64) && !tabs[active].loading && !tabs[active].input {
                 if tabs[active].saved.is_some() {
                     fleet_tab_resume(mut fleet,mut tabs[active],html,limit)
                 } else if tabs[active].id is .Some(id) {
                     let admission=if tabs[active].accepting && tabs[active].token is .Some(token) {
-                        bloodium.embed.fleet_begin_replace_if_current(mut fleet,id,token,html,limit)
-                    } else {bloodium.embed.fleet_begin_load_with_budget(mut fleet,id,html,limit)}
+                        bloodium.embed.fleet_begin_replace_if_current(mut fleet,id,token,fleet_source_html(tabs[active].source,html),limit)
+                    } else {bloodium.embed.fleet_begin_load_with_budget(mut fleet,id,fleet_source_html(tabs[active].source,html),limit)}
                     fleet_admit(mut tabs[active],admission)
                 }
             } else if keysym==0xff1bu64 {
@@ -476,6 +547,7 @@ fn fleet_tabs_window(mut fleet:bloodium.embed.Fleet,renderer:str,html:str,limit:
                     if tabs[active].loading {
                         let _=bloodium.embed.fleet_cancel_load(mut fleet,id)
                         tabs[active].loading=false
+                        tabs[active].pending_source=.None
                     } else if tabs[active].input {
                         let _=bloodium.embed.fleet_cancel_dispatch(mut fleet,id)
                         tabs[active].input=false;tabs[active].accepting=false

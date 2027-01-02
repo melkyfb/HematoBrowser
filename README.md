@@ -347,6 +347,10 @@ The fleet enforces an explicit default **four owned-renderer worker budget** (no
 
 ![Actual native four-worker fleet with a refused replacement and retained committed page](docs/screenshots/bef-worker-budget.png)
 
+The single-view native host reports typed **Home**, **Demo** or **Blocked** navigation notices in its title; it never follows them. In the fleet, a validated click can show **Home intent** or **Demo intent** in the tab header and selected window title, without opening anything. **Ctrl+Enter** explicitly follows the exact selected current-frame suggestion: Home is the original trusted stdin HTML; Demo is a fixed static host-owned document. Blocked links do nothing, and stale, busy, parked or hidden peer notices cannot acquire navigation authority. The replacement uses the same worker ceiling and exact frame guard. If denied for budget, free a worker then retry with Ctrl+Enter. Reload and manual park/restore preserve the selected tab's committed Home/Demo source and geometry; cancellation or failed replacement does not select the new source. No arbitrary URL, filesystem lookup, remote script or automatic follow is supported.
+
+![Actual native fleet displaying a typed local Demo suggestion without following it](docs/screenshots/bef-local-navigation-intent.png)
+
 This is a Linux X11 trusted-local laboratory, not public-web product tabs, arbitrary URL or file navigation, remote scripts, credentials, persistent sessions, automatic tab eviction or Windows fleet UI.
 
 
