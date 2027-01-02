@@ -732,3 +732,36 @@ restoration, automatic tab eviction, additional network capability,
 remote browsing/JavaScript support, or Windows renderer containment.
 The original single-view preview, authenticated portable updater and
 documented native fleet screenshot are unchanged by this pin.
+
+
+## Native explicit background view suspension
+
+The two-tab trusted-local X11 host adopts the pinned BEF suspend/resume API.
+The `Sleep other` button and Ctrl+Shift+S select only the background tab
+when it owns an idle, validated surface and token. Busy, inactive-but-loading,
+lost, vacant and already suspended tabs are ineligible. No automatic eviction
+or cancellation is added. The host checks the returned snapshot against the
+view identity, exact accepted token, viewport and scroll before retaining it.
+The retired renderer token is removed from dispatch; the previous pixmap is
+retained only for display and never accepts input while suspended or restoring.
+
+Selecting the sleeping header, or Ctrl+R on that selected sleeping view,
+starts cooperative resume with the exact original trusted stdin HTML.
+The preserved identity and strictly newer generation, saved viewport and
+clamped scroll are checked before a final frame is adopted. Hidden completion
+updates only its own pixmap. A changed window can then request ordinary
+validated resize; no intermediate restoration frame or replayed input is
+published. Escape cancels only the selected restoration and leaves its
+snapshot available; failed restoration also retains the prior inert pixels.
+Closing the selected or whole window consumes the view including any pending
+restore worker. If closing the selected slot reveals a sleeping peer, the
+peer is explicitly selected and restoration starts. The single-view preview,
+public HTTPS, authenticated updater and Windows preview are unchanged.
+
+The real X11 fixture verifies process retirement, scroll recovery, fresh
+input and keyboard sleep. Named gated workers verify busy-view refusal,
+peer progress during restore, no intermediate frame/input, cancellation,
+malformed restore, retry and scoped completion; the upstream engine tests
+continue covering saved viewport restoration, clamping and cleanup.
+This is a bounded trusted-local preview, not automatic tab discarding or
+persistent session/credential restoration.

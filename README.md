@@ -325,6 +325,11 @@ build/hemato-browser --embedded-local-tabs "$PWD/build/hemato-session-renderer" 
 
 Two independently owned renderer views load the same supplied trusted HTML. Select a tab by clicking its header; each remembers its own validated surface and scroll offset. **Ctrl+W** closes only the selected view and reaps its worker; clicking the vacant header opens a fresh view. **Ctrl+R** reloads the selected view when idle; **Escape** cancels only its pending load or input. A bounded cooperative fleet polls hidden and visible views, so a stalled input in one does not block the peer; hidden completion cannot replace the selected pixels. Both open tab workers remain owned by the host; the new engine suspend/resume API is not invoked automatically by this UI. This first preview intentionally allows only two slots, drops positional clicks or wheel actions during a pending operation, and does not interleave reload/input in the same tab (the original single-view preview continues to support both). No arbitrary URLs, remote scripts, file access, credentials or product-tab migration. Closing the last view or window consumes the fleet. Linux X11 only.
 
+**Sleep other** (or **Ctrl+Shift+S**) explicitly suspends only the *inactive*, idle validated view. The renderer is reaped, not merely hidden; the host retains its last verified pixmap as noninteractive presentation. The purple **Sleeping - open** header remains in its original slot. Click that tab (or Ctrl+R when selected) to resume from the original trusted HTML. Only a completely restored, newly correlated generation is shown, with the prior viewport and clamped scroll offset. Switching back to the peer while restoration is pending does not block the peer. Escape cancels the selected restoration, leaving its snapshot available for retry; malformed or failed restoration retains the sleeping view. No automatic or busy-view suspension, persisted DOM/session state, network access or credential restoration.
+
+![Actual native trusted-local fleet with one suspended background view](docs/screenshots/bef-fleet-sleep.png)
+
+
 
 ## Chrome extension compatibility foundation
 

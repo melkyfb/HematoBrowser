@@ -214,3 +214,13 @@ browser executable. It opens two real independently owned BEF views of the
 explicit stdin fixture, supports tab selection, per-view scroll, idle reload
 and close/reopen, and keeps pending work isolated. See the README for the
 command and limitations. No changes to public HTTPS privilege or updater.
+
+
+### Explicit background sleep in the trusted-local fleet preview
+
+The Linux two-tab BEF preview now offers `Sleep other` / Ctrl+Shift+S to
+retire an idle background renderer. Selecting the sleeping tab restores the
+same view identity with a fresh validated generation and restored viewport
+and scroll. Cached pixels are never interactive while sleeping/restoring;
+failed or cancelled restore can be retried. No automatic tab suspension,
+public-web permission change or Windows fleet UI.
