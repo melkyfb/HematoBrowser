@@ -295,3 +295,13 @@ and task scheduler fixtures are gated; the host retains its existing explicit
 typed local navigation and worker policy, with no new targeted-start adoption.
 No wall-clock delivery, remote JavaScript, full event loop, arbitrary URLs or
 new network privileges.
+
+
+### Bounded region capture and trusted checkable inputs
+
+Pins optional exact-frame compact RGBA8 region capture from host-owned pixels
+and trusted-local checkbox/radio checkedness, cancellation and input/change.
+Native capture and 18-pixel checkable fixtures are gated. The fleet keeps
+transactional viewport and explicit local follow; it does not yet adopt region
+capture. No OS screenshots, public JavaScript, keyboard/text form entry,
+network submission or credential authority.
