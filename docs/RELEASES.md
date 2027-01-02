@@ -181,10 +181,13 @@ The Linux trusted-local BEF host uses the pinned multi-view API with an applicat
 The Linux experimental HTTPS GUI offers per-tab history (Ctrl+H or List → History). It uses only existing committed navigation entries and jumps to their index without creating a new history branch. History remains memory-only, and the release GUI gate exercises the native picker.
 
 
-The current engine pin includes soft-wrap inter-word text justification and cooperative trusted-local BEF candidate loading. The Linux package runs the upstream pending-load regression suite; the native product preview now uses cooperative reload for trusted local fixtures. Initial startup and individual input dispatch remain synchronous. Neither complete CSS Text parity nor general asynchronous BEF product navigation is claimed.
+The current engine pin includes soft-wrap inter-word text justification and cooperative trusted-local BEF candidate loading. The Linux package runs the upstream pending-load regression suite; the native product preview now uses cooperative reload for trusted local fixtures. At that pin, initial startup and individual input dispatch remained synchronous. Neither complete CSS Text parity nor general asynchronous BEF product navigation was claimed.
 
 
 The native trusted-local BEF preview supports Ctrl+R cooperative reload and Escape cancellation. The prior verified document remains interactive while a replacement candidate polls, and a failed or cancelled candidate cannot replace it. Close reaps all owned renderer processes. The existing native GUI regression exercises actual child lifetimes, pending-input behavior, timeout and recovery.
 
 
-The next engine pin adds inherited and signed CSS word spacing plus cooperative BEF input dispatch. The Linux release gate includes the upstream input lifecycle test. HematoBrowser retains its synchronous individual input dispatch and cooperative trusted-local reload; the new input API is not yet used by the product UI.
+The next engine pin adds inherited and signed CSS word spacing plus cooperative BEF input dispatch. The Linux release gate includes the upstream input lifecycle test. At that pin HematoBrowser retained synchronous individual input dispatch and cooperative trusted-local reload.
+
+
+The native trusted-local BEF preview now schedules cooperative click, scroll and resize when no fixture replacement is pending. It holds the prior validated pixels, coalesces resize/wheel intent, refuses busy positional clicks rather than replaying them, and retires uncertain renderer input on Escape. Ctrl+R explicitly recovers; during replacement, old-document input falls back to bounded synchronous dispatch. Native integration tests enforce exact request order/epochs, previous-pixel retention, cancellation and close cleanup.

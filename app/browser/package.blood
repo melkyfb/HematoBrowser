@@ -4,7 +4,7 @@ Package {
     deps: [Dep { name: "engine.url" }, Dep { name: "bloodium.ipc" }, Dep { name: "bloodium.broker", caps: [.Process, .Clock] }, Dep { name: "bloodium.embed", caps: [.Process, .Clock] }]
     caps: [.Stdio, .Env, .Process, .Clock]
     ffi: Ffi {
-        symbols: ["XOpenDisplay", "XCloseDisplay", "XDefaultScreen", "XDefaultVisual", "XDefaultDepth", "XMatchVisualInfo", "XRootWindow", "XCreateSimpleWindow", "XDestroyWindow", "XStoreName", "XSelectInput", "XInternAtom", "XSetWMProtocols", "XCreateGC", "XFreeGC", "XCreateImage", "XDestroyImage", "memcpy", "memmove", "XPutPixel", "XPutImage", "XCreatePixmap", "XFreePixmap", "XCopyArea", "XSetGraphicsExposures", "XMapWindow", "XNextEvent", "XPending", "XFlush", "XSetForeground", "XFillRectangle", "XDrawLine", "XDrawString", "XLookupString", "calloc", "free"]
+        symbols: ["XOpenDisplay", "XCloseDisplay", "XDefaultScreen", "XDefaultVisual", "XDefaultDepth", "XMatchVisualInfo", "XRootWindow", "XCreateSimpleWindow", "XDestroyWindow", "XStoreName", "XSelectInput", "XInternAtom", "XSetWMProtocols", "XCreateGC", "XFreeGC", "XCreateImage", "XDestroyImage", "memcpy", "memmove", "XPutPixel", "XPutImage", "XCreatePixmap", "XFreePixmap", "XCopyArea", "XSetGraphicsExposures", "XMapWindow", "XNextEvent", "XPending", "XFlush", "XSync", "XSetForeground", "XFillRectangle", "XDrawLine", "XDrawString", "XLookupString", "calloc", "free"]
         linux: Link { libs: ["X11"] }
     }
 }

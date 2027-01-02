@@ -325,6 +325,118 @@ os.execv({str(RENDERER)!r},[{str(RENDERER)!r}])
         if p.poll() is None:p.terminate()
         p.wait(timeout=5)
 
+# A synthetic trusted renderer exposes exact command order and deliberately
+# delays an accepted reply. The only X11 window read is this process's.
+with tempfile.TemporaryDirectory(prefix="bef-host-input-") as tmp:
+    root=Path(tmp)
+    pids=root/"pids"
+    commands=root/"commands"
+    wrapper=root/"renderer"
+    wrapper.write_text("#!/usr/bin/python3\n"+f"""
+import json,os,sys,time,struct
+from pathlib import Path
+pids=Path({str(pids)!r})
+commands=Path({str(commands)!r})
+previous=pids.read_text().splitlines() if pids.exists() else []
+with pids.open('a') as f:f.write(str(os.getpid())+'\\n')
+generation=len(previous)
+H=struct.Struct('<4sBBBBIIHHI')
+w,h=800,600
+def request():
+    data=sys.stdin.buffer.read(H.size)
+    if not data:sys.exit(0)
+    magic,v,kind,flags,reserved,seq,epoch,x,y,n=H.unpack(data)
+    sys.stdin.buffer.read(n)
+    with commands.open('a') as f:f.write(json.dumps([generation,kind,seq,epoch,x,y])+'\\n')
+    return kind,seq,epoch,x,y
+def frame(seq,epoch,scroll,color,responsive=False):
+    prefix=struct.pack('<HH',w,h) if responsive else b''
+    sys.stdout.buffer.write(H.pack(b'BLS3' if responsive else b'BLS1',3 if responsive else 1,4,0,0,seq,epoch,scroll,600,len(prefix)+w*h*4))
+    sys.stdout.buffer.write(prefix+bytes.fromhex(color+'ff')*(w*h))
+    sys.stdout.buffer.flush()
+kind,seq,epoch,x,y=request()
+assert kind==1
+frame(seq,epoch,0,'112233' if generation==0 else '778899')
+kind,seq,epoch,x,y=request()
+if generation==0:
+    assert (kind,seq)==(2,2)
+    time.sleep(1.5)
+    frame(seq,epoch,0,'224466')
+    kind,seq,epoch,x,y=request()
+    assert (kind,seq,x,y)==(6,3,320,240),(kind,seq,x,y)
+    w,h=x,y
+    frame(seq,epoch,0,'335577',True)
+    kind,seq,epoch,x,y=request()
+    assert (kind,seq,y)==(7,4,240),(kind,seq,y)
+    time.sleep(.45)
+    frame(seq,epoch,y,'446688',True)
+    kind,seq,epoch,x,y=request()
+    assert (kind,seq,y)==(7,5,120),(kind,seq,y)
+    frame(seq,epoch,y,'557799',True)
+    kind,seq,epoch,x,y=request()
+    assert (kind,seq)==(2,6)
+else:
+    assert (kind,seq,x,y)==(6,2,320,240),(kind,seq,x,y)
+    w,h=x,y
+    frame(seq,epoch,0,'778899',True)
+    kind,seq,epoch,x,y=request()
+    assert (kind,seq)==(2,3)
+time.sleep(30)
+""")
+    wrapper.chmod(0o700)
+    p,w=launch(wrapper)
+    try:
+        import json
+        def calls():
+            return [json.loads(line) for line in commands.read_text().splitlines()]
+        until(p,lambda:pixel(w,250,150)==0x112233,"input fixture not painted")
+        original=child_ids(p)[0]
+        click(w,10,20)
+        until(p,lambda:"input pending" in window_title(w),"input not cooperatively scheduled")
+        until(p,lambda:len(calls())==2,"initial click did not arrive")
+        resize(w,420,300);resize(w,320,240)
+        click(w,40,40);click(w,41,41)  # Never replay positions on unseen frame.
+        for _ in range(3):click(w,250,150,5)
+        click(w,250,150,4)
+        # ConfigureNotify/Expose may be delivered after the X server has
+        # resized the window. Wait for the host's retained-surface repaint,
+        # before the intentionally delayed reply is permitted to commit.
+        until(p,lambda:pixel(w,250,150)==0x112233,"pending input did not repaint verified pixels after resize",seconds=.6)
+        assert "input pending" in window_title(w)
+        until(p,lambda:len(calls())==4,"coalesced resize/scroll never reached renderer")
+        click(w,250,150,4)  # Reverse relative to the in-flight 240, not stale 0.
+        until(p,lambda:pixel(w,250,150)==0x557799 and window_title(w)==TITLE,"reverse scroll did not commit")
+        assert calls()==[[0,1,1,1,0,0],[0,2,2,1,10,20],[0,6,3,1,320,240],[0,7,4,1,0,240],[0,7,5,1,0,120]],calls()
+        print("ok - one in-flight click, busy clicks not replayed, latest resize then coalesced/reversed scroll")
+
+        # Wait for the presentation fence, then deliberately stall the next
+        # click. Queue a wheel intent while busy; Escape must discard it.
+        time.sleep(.05)
+        click(w,10,10)
+        until(p,lambda:len(calls())==6,"stalled second click not sent")
+        click(w,250,150,5)
+        key(w,ord('r'),4)
+        until(p,lambda:"input pending" in window_title(w),"busy reload not refused")
+        start=time.monotonic();key(w,0xff1b)
+        until(p,lambda:"input cancelled" in window_title(w),"Escape did not cancel input",seconds=2)
+        assert time.monotonic()-start<2 and pixel(w,250,150)==0x557799
+        reap_assert(original)
+        click(w,10,10)
+        time.sleep(.1)
+        assert len(calls())==6 and child_ids(p)==[]
+        key(w,ord('r'),4)
+        until(p,lambda:len(child_ids(p))==1 and pixel(w,250,150)==0x778899,"explicit reload did not recover")
+        recovered=child_ids(p)[0]
+        until(p,lambda:len(calls())==8 and window_title(w)==TITLE,"recovery resize not committed")
+        assert calls()[6:]==[[1,1,1,2,0,0],[1,6,2,2,320,240]],calls()
+        time.sleep(.05);click(w,12,12)
+        until(p,lambda:len(calls())==9,"final pending click not sent")
+        close(p,w);reap_assert(recovered)
+        print("ok - input cancellation retires renderer without replay; explicit reload recovers; pending close reaps")
+    finally:
+        if p.poll() is None:p.terminate()
+        p.wait(timeout=5)
+
 if os.environ.get("BEF_SCREENSHOT"):
     # Reproducible capture of the actual native preview, not a mock or
     # another engine; no display other than this test window is read.
