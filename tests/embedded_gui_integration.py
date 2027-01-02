@@ -31,9 +31,9 @@ def windows():
     return set(re.findall(r'(0x[0-9a-f]+) "' + re.escape(TITLE),
                           subprocess.check_output(["xwininfo", "-root", "-tree"], text=True)))
 
-def launch(renderer, fixture=FIXTURE):
+def launch(renderer, fixture=FIXTURE, mode="--embedded-local-ui"):
     before = windows()
-    p = subprocess.Popen([str(BROWSER), "--embedded-local-ui", str(renderer)],
+    p = subprocess.Popen([str(BROWSER), mode, str(renderer)],
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     p.stdin.write(fixture)
     p.stdin.close()
@@ -590,6 +590,102 @@ sys.stdin.buffer.read()
         if p.poll() is None:p.terminate()
         p.wait(timeout=5)
 
+# Fleet preview uses the same trusted fixture in two independently owned views.
+p,w=launch(RENDERER,mode="--embedded-local-tabs")
+try:
+    until(p,lambda:len(child_ids(p))==2 and pixel(w,250,200)==0x123456,"two tabs did not load")
+    workers=child_ids(p)
+    click(w,250,200,5)
+    until(p,lambda:pixel(w,250,260)==0x456789,"first tab did not scroll")
+    click(w,180,15)
+    until(p,lambda:pixel(w,250,260)==0x123456,"second tab inherited first tab pixels or scroll")
+    click(w,45,15)
+    until(p,lambda:pixel(w,250,260)==0x456789,"first tab scroll not retained")
+    key(w,119,4)  # Ctrl+W closes only selected view.
+    until(p,lambda:len(child_ids(p))==1 and pixel(w,250,260)==0x123456,"close did not reveal surviving peer")
+    closed=set(workers)-set(child_ids(p))
+    assert len(closed)==1
+    reap_assert(closed.pop())
+    resize(w,320,272)
+    until(p,lambda:pixel(w,250,150)==0x257733,"surviving tab did not reflow")
+    time.sleep(.1)
+    click(w,10,52)  # external link, below the native tab strip
+    time.sleep(.2)
+    assert len(child_ids(p))==1 and pixel(w,250,150)==0x257733
+    close(p,w)
+    for pid in workers:reap_assert(pid)
+    print("ok - BEF fleet tabs retain independent scroll, selection and close/reap")
+finally:
+    if p.poll() is None:p.terminate()
+    p.wait(timeout=5)
+
+# A gated real transport proves hidden input can finish without replacing the
+# selected peer, and closing a busy tab reaps only its owned process.
+with tempfile.TemporaryDirectory(prefix="bef-fleet-gui-") as tmp:
+    root=Path(tmp)
+    wrapper=root/"renderer"
+    wrapper.write_text("#!/usr/bin/python3\n"+f"""
+import os,sys,time,struct
+from pathlib import Path
+root=Path({str(root)!r})
+pid=os.getpid()
+H=struct.Struct('<4sBBBBIIHHI')
+def frame(seq,epoch,color):
+    sys.stdout.buffer.write(H.pack(b'BLS1',1,4,0,0,seq,epoch,0,600,800*600*4))
+    sys.stdout.buffer.write(bytes.fromhex(color+'ff')*(800*600))
+    sys.stdout.buffer.flush()
+while True:
+    data=sys.stdin.buffer.read(H.size)
+    if not data:sys.exit(0)
+    magic,v,kind,flags,reserved,seq,epoch,x,y,n=H.unpack(data)
+    sys.stdin.buffer.read(n)
+    if kind==1:frame(seq,epoch,'112233');continue
+    assert kind==2
+    (root/('call-'+str(x))).write_text(str(pid))
+    if x in (10,30):
+        end=time.monotonic()+20
+        while not (root/('release-'+str(x))).exists():
+            if time.monotonic()>end:sys.exit(1)
+            time.sleep(.01)
+    frame(seq,epoch,'778899' if x==10 else '445566')
+""")
+    wrapper.chmod(0o700)
+    p,w=launch(wrapper,mode="--embedded-local-tabs")
+    try:
+        until(p,lambda:len(child_ids(p))==2 and pixel(w,250,200)==0x112233,"fleet initial frames absent")
+        click(w,10,200)
+        until(p,lambda:(root/'call-10').exists(),"first tab input not accepted")
+        first=int((root/'call-10').read_text())
+        click(w,180,15)
+        until(p,lambda:pixel(w,250,200)==0x112233,"peer initial frame absent")
+        time.sleep(.1)
+        click(w,20,200)
+        until(p,lambda:(root/'call-20').exists() and pixel(w,250,200)==0x445566,"stalled first view blocked peer")
+        second=int((root/'call-20').read_text())
+        assert first!=second
+        (root/'release-10').touch()
+        time.sleep(.2)
+        assert pixel(w,250,200)==0x445566, "hidden completion overwrote peer"
+        click(w,45,15)
+        until(p,lambda:pixel(w,250,200)==0x778899,"hidden completion not retained by original tab")
+        time.sleep(.1)
+        click(w,30,200)
+        until(p,lambda:(root/'call-30').exists(),"pending input not accepted")
+        key(w,119,4)
+        until(p,lambda:child_ids(p)==[second] and pixel(w,250,200)==0x445566,"closing busy tab affected peer")
+        reap_assert(first)
+        click(w,45,15)
+        until(p,lambda:len(child_ids(p))==2 and pixel(w,250,200)==0x112233,"vacated tab did not create fresh renderer")
+        fresh=set(child_ids(p))-{second}
+        assert len(fresh)==1 and first not in fresh
+        close(p,w)
+        reap_assert(second)
+        reap_assert(fresh.pop())
+        print("ok - stalled fleet input does not block peer; hidden completion stays scoped; close/reopen retires only its worker")
+    finally:
+        if p.poll() is None:p.terminate()
+        p.wait(timeout=5)
+
 if os.environ.get("BEF_SCREENSHOT"):
     # Reproducible capture of the actual native preview, not a mock or
     # another engine; no display other than this test window is read.
@@ -609,6 +705,28 @@ if os.environ.get("BEF_SCREENSHOT"):
         def chunk(kind,data):
             return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data)&0xffffffff)
         Path(os.environ["BEF_SCREENSHOT"]).write_bytes(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",800,600,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(raw))+chunk(b"IEND",b""))
+        close(p,w)
+    finally:
+        if p.poll() is None:p.terminate()
+        p.wait(timeout=5)
+if os.environ.get("BEF_TABS_SCREENSHOT"):
+    fixture=(Path(__file__).resolve().parents[1]/"examples/embedded-local.html").read_bytes()
+    p,w=launch(RENDERER,fixture,mode="--embedded-local-tabs")
+    try:
+        until(p,lambda:pixel(w,2,34)==0x101827 and len(child_ids(p))==2,"native fleet example not painted")
+        time.sleep(.1)
+        img=x.XGetImage(d,w,0,0,800,632,0xffffffff,2)
+        assert img
+        raw=bytearray()
+        for yy in range(632):
+            raw.append(0)
+            for xx in range(800):
+                rgb=x.XGetPixel(img,xx,yy)
+                raw.extend(((rgb>>16)&255,(rgb>>8)&255,rgb&255))
+        x.XDestroyImage(img)
+        def chunk(kind,data):
+            return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data)&0xffffffff)
+        Path(os.environ["BEF_TABS_SCREENSHOT"]).write_bytes(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",800,632,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(raw))+chunk(b"IEND",b""))
         close(p,w)
     finally:
         if p.poll() is None:p.terminate()

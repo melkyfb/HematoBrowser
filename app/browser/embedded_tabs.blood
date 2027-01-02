@@ -1,0 +1,249 @@
+// Bounded native, trusted-local fleet preview. Each slot owns its frame
+// identity and its own X11 backing allocation. No network or script authority.
+namespace app.browser
+
+const FLEET_TAB_BAR:u32=32u32
+
+@derive(Copy)
+struct FleetTab {
+    id:Option<bloodium.embed.ViewIdentity>
+    surface:Option<RasterSurface>
+    token:Option<bloodium.embed.FrameToken>
+    scroll:u16
+    max_scroll:u16
+    loading:bool
+    input:bool
+    accepting:bool
+    blocked:bool
+    fence:bool
+}
+
+fn empty_fleet_tab()->FleetTab {
+    FleetTab{id:.None,surface:.None,token:.None,scroll:0u16,max_scroll:0u16,loading:false,input:false,accepting:false,blocked:false,fence:false}
+}
+
+fn fleet_tab_open(mut fleet:bloodium.embed.Fleet,renderer:str,html:str)->FleetTab needs {std.sys.Process,std.sys.Clock} {
+    let tab=empty_fleet_tab()
+    let .Some(id)=bloodium.embed.fleet_open(mut fleet,renderer) else {return tab}
+    tab.id=.Some(id)
+    tab.loading=bloodium.embed.fleet_begin_load(mut fleet,id,html) is .Started
+    tab
+}
+
+fn fleet_tab_close(d:u64,mut fleet:bloodium.embed.Fleet,mut tab:FleetTab) needs {X11,std.sys.Process} {
+    if tab.id is .Some(id) {let _=bloodium.embed.fleet_close_view(mut fleet,id)}
+    if tab.surface is .Some(existing) {destroy_surface(d,existing)}
+    tab=empty_fleet_tab()
+}
+
+fn fleet_tab_accept(d:u64,visual:u64,gc:u64,mut tab:FleetTab,move outcome:bloodium.embed.Outcome) needs {X11} {
+    match move outcome {
+        .Frame{frame}=>{
+            if tab.id != .Some(frame.token.view) {tab.accepting=false;return}
+            if tab.surface is .Some(existing) {
+                let surface=existing
+                if !update_surface(d,visual,gc,mut surface,frame.width,frame.height,frame.pixels) {tab.accepting=false;return}
+                tab.surface=.Some(surface)
+            } else {
+                let .Some(surface)=new_surface(d,visual,gc,frame.width.to_u32(),frame.height.to_u32(),frame.pixels) else {tab.accepting=false;return}
+                tab.surface=.Some(surface)
+            }
+            tab.token=.Some(frame.token)
+            tab.scroll=frame.scroll;tab.max_scroll=frame.max_scroll
+            tab.accepting=true;tab.blocked=frame.navigation_blocked
+        },
+        .LoadFailed | .RendererLost | .Rejected{reason:_}=>{tab.accepting=false}
+    }
+}
+
+/// Draw only active view pixels. A hidden completion may update its owned
+/// pixmap but may never choose the active tab or paint into the window.
+fn fleet_tabs_present(d:u64,win:u64,gc:u64,tabs:[FleetTab],active:u64,width:u32,height:u32) needs {X11} {
+    rect(d,win,gc,0i32,0i32,width,std.num.min(height,FLEET_TAB_BAR),0x121923u64)
+    for i in 0u64..2u64 {
+        let left=(i*136u64).to_u32()
+        if left>=width {continue}
+        let color=if i==active {0x31465au64} else {0x202c39u64}
+        rect(d,win,gc,left.to_i32(),0i32,std.num.min(134u32,width-left),std.num.min(height,FLEET_TAB_BAR),color)
+        let title=if tabs[i].id.is_none() {"New tab +"} else if tabs[i].loading {"Local - loading"} else if tabs[i].input {"Local - busy"} else if !tabs[i].accepting {"Local - retry"} else if tabs[i].blocked {"Link blocked"} else {"Local preview"}
+        label(d,win,gc,left.to_i32()+8i32,20i32,title,0xe5edf5u64)
+    }
+    if height<=FLEET_TAB_BAR {let _=X11.flush(d);return}
+    let area=height-FLEET_TAB_BAR
+    if tabs[active].surface is .Some(surface) {
+        let vw=std.num.min(surface.width,width)
+        let vh=std.num.min(surface.height,area)
+        if width>vw {rect(d,win,gc,vw.to_i32(),FLEET_TAB_BAR.to_i32(),width-vw,area,0x0d1219u64)}
+        if area>vh {rect(d,win,gc,0i32,(FLEET_TAB_BAR+vh).to_i32(),vw,area-vh,0x0d1219u64)}
+        let _=X11.copy_area(d,surface.backing,win,gc,0i32,0i32,vw,vh,0i32,FLEET_TAB_BAR.to_i32())
+    } else {rect(d,win,gc,0i32,FLEET_TAB_BAR.to_i32(),width,area,0x0d1219u64)}
+    let _=X11.flush(d)
+}
+
+fn fleet_tab_dispatch(mut fleet:bloodium.embed.Fleet,mut tab:FleetTab,command:bloodium.embed.Command) needs {std.sys.Process,std.sys.Clock} {
+    if !tab.accepting || tab.loading || tab.input {return}
+    let .Some(id)=tab.id else {return}
+    let .Some(token)=tab.token else {return}
+    if token.view!=id {tab.accepting=false;return}
+    tab.input=bloodium.embed.fleet_begin_dispatch(mut fleet,id,token,command) is .Started
+    tab.fence=true
+    if !tab.input {tab.accepting=false}
+}
+
+fn fleet_tab_index(tabs:[FleetTab],id:bloodium.embed.ViewIdentity)->Option<u64> {
+    for i in 0u64..tabs.len {if tabs[i].id == .Some(id) {return .Some(i)}}
+    .None
+}
+
+test "fleet host routes only exact scoped identities including reopened slots" {
+    let first=bloodium.embed.ViewIdentity{namespace_id:1u32,serial:1u32}
+    let peer=bloodium.embed.ViewIdentity{namespace_id:1u32,serial:2u32}
+    let reopened=bloodium.embed.ViewIdentity{namespace_id:1u32,serial:3u32}
+    let foreign=bloodium.embed.ViewIdentity{namespace_id:2u32,serial:2u32}
+    let tabs=[empty_fleet_tab(),empty_fleet_tab()]
+    tabs[0].id=.Some(first);tabs[1].id=.Some(peer)
+    assert fleet_tab_index(tabs,first)==.Some(0u64)
+    assert fleet_tab_index(tabs,peer)==.Some(1u64)
+    assert fleet_tab_index(tabs,foreign).is_none()
+    tabs[0].id=.Some(reopened)
+    assert fleet_tab_index(tabs,first).is_none()
+    assert fleet_tab_index(tabs,reopened)==.Some(0u64)
+}
+
+fn fleet_tabs_window(mut fleet:bloodium.embed.Fleet,renderer:str,html:str)->bool needs {X11,std.sys.Process,std.sys.Clock} {
+    if !(std.os.host_arch_raw() is .Some(std.os.CpuArch.X86_64)) {return false}
+    let d=X11.open(0u64)
+    if d==0u64 {return false}
+    defer {let _=X11.close(d)}
+    let screen=X11.screen(d)
+    let visual=X11.visual(d,screen)
+    if X11.depth(d,screen)!=24i32 || visual==0u64 {return false}
+    let vi=VisualInfo{visual:0u64,visualid:0u64,screen:0i32,depth:0i32,class_value:0i32,red:0u64,green:0u64,blue:0u64,cmap_size:0i32,bits_per_rgb:0i32}
+    if X11.match_visual(d,screen,24i32,4i32,mut vi)==0i32 || vi.visual!=visual || vi.red!=0xff0000u64 || vi.green!=0xff00u64 || vi.blue!=0xffu64 {return false}
+    let width=800u32
+    let height=632u32
+    let win=X11.create(d,X11.root(d,screen),0i32,0i32,width,height,0u32,0u64,0x0d1219u64)
+    if win==0u64 {return false}
+    let _=X11.title(d,win,c"HematoBrowser - BEF trusted local tabs")
+    let wm_protocols=X11.atom(d,c"WM_PROTOCOLS",0i32)
+    let wm_delete=X11.atom(d,c"WM_DELETE_WINDOW",0i32)
+    let atom=wm_delete
+    if wm_protocols==0u64 || wm_delete==0u64 || X11.protocols(d,win,mut atom,1i32)==0i32 {return false}
+    let _=X11.select(d,win,0x28005i64)
+    let gc=X11.gc(d,win,0u64,0u64)
+    if gc==0u64 {return false}
+    defer {let _=X11.free_gc(d,gc)}
+    let _=X11.graphics_exposures(d,gc,0i32)
+    let tabs=[fleet_tab_open(mut fleet,renderer,html),fleet_tab_open(mut fleet,renderer,html)]
+    let active=0u64
+    let _=X11.map(d,win)
+    fleet_tabs_present(d,win,gc,tabs,active,width,height)
+    let event=Vec.filled(24u64,0u64)
+    loop {
+        // Reflow only selected document, and never issue input on a stale token.
+        if tabs[active].accepting && !tabs[active].input && !tabs[active].loading && X11.pending(d)==0i32 {
+            if tabs[active].surface is .Some(surface) {
+                let (vw,vh)=desired_viewport(width,height,FLEET_TAB_BAR)
+                if vw.to_u32()!=surface.width || vh.to_u32()!=surface.height {
+                    fleet_tab_dispatch(mut fleet,mut tabs[active],.Resize{width:vw,height:vh})
+                }
+            }
+        }
+        if tabs[active].fence && !tabs[active].input && !tabs[active].loading && X11.pending(d)==0i32 {
+            let _=X11.sync(d,0i32)
+            if X11.pending(d)==0i32 {tabs[active].fence=false}
+        }
+        let budget=if X11.pending(d)>0i32 {0u64} else {10000000u64}
+        let progress=bloodium.embed.fleet_poll(mut fleet,budget)
+        let idle=false
+        match move progress {
+            .Idle=>{idle=true},
+            .Pending{view:_,work:_}=>{},
+            .Load{view,outcome}=>{
+                if fleet_tab_index(tabs,view) is .Some(i) {
+                    tabs[i].loading=false;tabs[i].fence=true
+                    fleet_tab_accept(d,visual,gc,mut tabs[i],move outcome)
+                    fleet_tabs_present(d,win,gc,tabs,active,width,height)
+                }
+            },
+            .Input{view,outcome}=>{
+                if fleet_tab_index(tabs,view) is .Some(i) {
+                    tabs[i].input=false;tabs[i].fence=true
+                    fleet_tab_accept(d,visual,gc,mut tabs[i],move outcome)
+                    fleet_tabs_present(d,win,gc,tabs,active,width,height)
+                }
+            }
+        }
+        if !idle && X11.pending(d)==0i32 {continue}
+        let _=X11.event(d,mut event.items.slice_mut(0u64,24u64))
+        let kind=event[0]&0xffffffffu64
+        if kind==33u64 && event[4]==win && event[5]==wm_protocols && (event[6]&0xffffffffu64)==32u64 && event[7]==wm_delete {
+            let _=X11.destroy(d,win);break
+        }
+        if kind==17u64 && event[5]==win {break}
+        if kind==22u64 && event[5]==win {
+            let w=(event[7]&0xffffffffu64).to_u32()
+            let h=(event[7]>>32u64).to_u32()
+            if w>0u32 && h>0u32 && w<=16384u32 && h<=16384u32 {width=w;height=h;tabs[active].fence=true}
+        } else if kind==2u64 && event[4]==win {
+            let buf=Vec.filled(16u64,0u8)
+            let keysym=0u64
+            let _=X11.lookup(mut event.items.slice_mut(0u64,24u64),mut buf.items.slice_mut(0u64,16u64),16i32,mut keysym,0u64)
+            let modifiers=event[10]&0xffffffffu64
+            if (modifiers&4u64)!=0u64 && (keysym==119u64 || keysym==87u64) {
+                fleet_tab_close(d,mut fleet,mut tabs[active])
+                active=1u64-active
+                if tabs[active].id.is_none() {let _=X11.destroy(d,win);break}
+                tabs[active].fence=true
+            } else if (modifiers&4u64)!=0u64 && (keysym==114u64 || keysym==82u64) && !tabs[active].loading && !tabs[active].input {
+                if tabs[active].id is .Some(id) {
+                    tabs[active].loading=bloodium.embed.fleet_begin_load(mut fleet,id,html) is .Started
+                    tabs[active].fence=true
+                }
+            } else if keysym==0xff1bu64 {
+                if tabs[active].id is .Some(id) {
+                    if tabs[active].loading {
+                        let _=bloodium.embed.fleet_cancel_load(mut fleet,id)
+                        tabs[active].loading=false
+                    } else if tabs[active].input {
+                        let _=bloodium.embed.fleet_cancel_dispatch(mut fleet,id)
+                        tabs[active].input=false;tabs[active].accepting=false
+                    }
+                }
+            }
+        } else if kind==4u64 && event[4]==win {
+            let x=event[8]&0xffffffffu64
+            let y=event[8]>>32u64
+            let button=event[10]>>32u64
+            if x<width.to_u64() && y<height.to_u64() {
+                if y<FLEET_TAB_BAR.to_u64() && button==1u64 && x<272u64 {
+                    active=x/136u64
+                    if tabs[active].id.is_none() {tabs[active]=fleet_tab_open(mut fleet,renderer,html)}
+                    tabs[active].fence=true
+                } else if y>=FLEET_TAB_BAR.to_u64() && !tabs[active].fence && !tabs[active].loading && !tabs[active].input {
+                    if tabs[active].surface is .Some(surface) {
+                        let py=y-FLEET_TAB_BAR.to_u64()
+                        if x<surface.width.to_u64() && py<surface.height.to_u64() {
+                            if button==1u64 {fleet_tab_dispatch(mut fleet,mut tabs[active],.Click{x:x.to_u16(),y:py.to_u16()})}
+                            else if button==4u64 || button==5u64 {
+                                let target=wheel_target(tabs[active].scroll,tabs[active].max_scroll,button==4u64)
+                                if target!=tabs[active].scroll {fleet_tab_dispatch(mut fleet,mut tabs[active],.Scroll{offset:target})}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        fleet_tabs_present(d,win,gc,tabs,active,width,height)
+    }
+    fleet_tab_close(d,mut fleet,mut tabs[0])
+    fleet_tab_close(d,mut fleet,mut tabs[1])
+    true
+}
+
+fn run_embedded_tabs(renderer:str,html:str)->u8 needs {X11,std.sys.Process,std.sys.Clock} {
+    let .Some(fleet)=bloodium.embed.fleet_new(1u32,2u64) else {return 4u8}
+    let ok=fleet_tabs_window(mut fleet,renderer,html)
+    bloodium.embed.fleet_close(move fleet)
+    if ok {0u8} else {3u8}
+}

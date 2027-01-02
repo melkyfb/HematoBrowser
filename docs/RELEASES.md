@@ -203,3 +203,12 @@ The next Bloodium pin adds independent final/forced-line CSS alignment and inter
 
 
 Native trusted-local BEF now polls old input and replacement concurrently in the X11 loop. Ctrl+R can begin a candidate while old input is pending; Escape cancels candidate first, Shift+Escape cancels old input independently. A winning candidate consumes the superseded-input notification and discards old queued wheel intents; invalid or cancelled operations leave the other transport independent. Startup remains synchronous and fail-closed. The release GUI gate checks both frame orders, independent failures/cancellation, fresh token input and child reaping.
+
+
+### Trusted-local fleet preview
+
+Linux now includes a separate `--embedded-local-tabs` mode in the existing
+browser executable. It opens two real independently owned BEF views of the
+explicit stdin fixture, supports tab selection, per-view scroll, idle reload
+and close/reopen, and keeps pending work isolated. See the README for the
+command and limitations. No changes to public HTTPS privilege or updater.
