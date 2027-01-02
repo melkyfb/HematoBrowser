@@ -20,12 +20,13 @@ for target in headless embed_demo renderer session_renderer broker browser netwo
 done
 export EMBED_DEMO="$bundle/bin/hemato-embed-demo" BIN="$bundle/bin/hemato-headless" RENDERER="$bundle/bin/hemato-renderer" SESSION_RENDERER="$bundle/bin/hemato-session-renderer" BROKER="$bundle/bin/hemato-broker" NETWORK="$bundle/bin/hemato-network" BROWSER="$bundle/bin/hemato-browser" INSPECTOR="$bundle/bin/hemato-extension-inspect" EXTENSION_LAB="$bundle/bin/hemato-extension-lab" REGISTRY_LAB="$bundle/bin/hemato-extension-registry-lab" PROFILE_LAB="$bundle/bin/hemato-extension-profile-lab" SANDBOX_PROBE="$bundle/bin/hemato-sandbox-probe"
 python3 -B vendor/bloodium/tests/reference_bundle_test.py
-for suite in integration ipc_integration sandbox_integration raster_integration session_integration link_integration viewport_integration scroll_patch_integration embed_integration embed_multi_integration embed_pending_integration embed_input_integration network_integration public_web_integration extensions_integration extension_realm_integration extension_registry_integration extension_profile_integration; do
+for suite in integration ipc_integration sandbox_integration raster_integration session_integration link_integration viewport_integration scroll_patch_integration embed_integration embed_multi_integration embed_pending_integration embed_input_integration embed_interleaved_integration network_integration public_web_integration extensions_integration extension_realm_integration extension_registry_integration extension_profile_integration; do
     python3 "vendor/bloodium/tests/$suite.py"
 done
 if [[ ${RELEASE_GUI_TESTS:-1} == 1 ]]; then
     for suite in browser_integration navigation_integration session_gui_integration link_gui_integration link_policy_integration web_gui_integration viewport_gui_integration scroll_gui_integration address_gui_integration embedded_gui_integration bookmarks_gui_integration updates_gui_integration tab_history_gui_integration; do
-        REQUIRE_GUI_RESIZE=1 xvfb-run -a -s '-screen 0 1280x800x24' python3 "tests/$suite.py"
+        echo "=== $suite ==="
+        REQUIRE_GUI_RESIZE=1 xvfb-run -a -s '-screen 0 1280x800x24' python3 -u "tests/$suite.py"
     done
 else
     echo 'GUI validation skipped: local packaging check only, not eligible for publication.'

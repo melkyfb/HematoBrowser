@@ -191,3 +191,6 @@ The next engine pin adds inherited and signed CSS word spacing plus cooperative 
 
 
 The native trusted-local BEF preview now schedules cooperative click, scroll and resize when no fixture replacement is pending. It holds the prior validated pixels, coalesces resize/wheel intent, refuses busy positional clicks rather than replaying them, and retires uncertain renderer input on Escape. Ctrl+R explicitly recovers; during replacement, old-document input falls back to bounded synchronous dispatch. Native integration tests enforce exact request order/epochs, previous-pixel retention, cancellation and close cleanup.
+
+
+The next Bloodium pin adds independent final/forced-line CSS alignment and interleaved same-view cooperative old-input/candidate loading. The Linux distribution validates the engine's superseded-input and renderer-ownership lifecycle. The native host still uses its established cooperative idle-input and reload scheduler with synchronous old-document input during replacement; interleaved product scheduling is intentionally deferred.
