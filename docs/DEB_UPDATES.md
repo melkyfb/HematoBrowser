@@ -48,13 +48,17 @@ maintenance.
 The elevated worker receives a bounded byte frame over stdin (30-second
 receipt deadline), never a user-supplied filesystem path. It checks actual
 installed dpkg state, current release metadata and source identity again,
+checks existing destination ancestry and a root-owned sticky staging parent,
 writes its own root-owned private stage, independently verifies the checksum,
 publisher provenance and package data/control layout, and then invokes
 fixed `/usr/bin/dpkg --refuse-downgrade --skip-same-version --install` on
-that copy. The exact installed version is verified again after completion.
+that copy. The exact authenticated tag, source and engine stamps and essential runtime
+layout are verified again after completion by root and the user worker.
+A synthetic headless smoke runs only as the original ordinary user.
 No frontend timeout interrupts the package manager after authorization;
 restart the browser after successful installation. The package-manager
-transaction follows normal dpkg behavior; an unrelated package lock,
+transaction follows normal dpkg behavior, including existing package scripts
+and trusted system triggers; an unrelated package lock,
 missing dependency or administrator refusal is a failure, not automatic
 dependency installation or a promise of rollback.
 

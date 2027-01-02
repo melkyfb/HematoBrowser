@@ -46,5 +46,5 @@ fn install_deb_update(tag:str)->str needs {std.sys.Env,std.sys.Process} {
     // Only fixed native worker output. Do not impose a process timeout that
     // could interrupt the system package manager after administrator approval.
     let ok=try {let _=std.sys.Process.run(cmd)?;true} catch {_=>false}
-    if ok {"Update installed: $tag. Restart browser."} else {"Update failed or cancelled: require verified DEB, gh 2.102+ and OS approval"}
+    if ok {"Update installed: $tag. Restart browser."} else {"Update not confirmed: check package manager; gh 2.102+ and OS approval required"}
 }

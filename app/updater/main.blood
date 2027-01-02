@@ -152,7 +152,7 @@ pub fn main()->u8 needs {std.sys.Stdio,std.sys.Env,std.sys.Process,std.sys.Clock
     let args=std.os.args()
     if args.len()==1u64 && args[0u64]=="--install-deb-stdin" {return provide {DebInput} {install_deb_stdin()}}
     if tool("/usr/bin/id",["-u"],64u64,1000000000u64)==.Some("0\n") {return 2u8}
-    if args.len()==4u64 && args[0u64]=="--inspect-deb" {return if deb_contents_valid(args[1u64],args[2u64],args[3u64]) {0u8} else {1u8}}
+    if args.len()==4u64 && args[0u64]=="--inspect-deb" {return if deb_contents_valid(args[1u64],args[2u64],args[3u64]).is_some() {0u8} else {1u8}}
     if args.len()==2u64 && args[0u64]=="--deb-update" {return deb_update(args[1u64])}
     if args.len()==3u64 && args[0u64]=="--stage" {return stage_candidate(args[1u64],args[2u64])}
     if args.len()==4u64 && args[0u64]=="--inspect-tar" {

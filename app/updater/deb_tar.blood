@@ -8,6 +8,7 @@ struct DebTarEntry {
     offset:u64
     size:u64
     kind:u8
+    mode:u64
 }
 
 fn deb_safe_name(name:str,directory:bool,control:bool)->bool {
@@ -25,11 +26,32 @@ fn deb_safe_name(name:str,directory:bool,control:bool)->bool {
     path.starts_with("opt/hemato-browser/") || path=="usr/bin/hemato-browser" || path=="usr/bin/hemato-headless" || path=="usr/share/applications/hemato-browser.desktop"
 }
 
+// The dpkg unpacker is stricter than GNU tar about a leading NUL:
+// accept ordinary octal digits with leading ASCII spaces only, then
+// trailing space/NUL padding. Never interpret a second digit run.
+fn deb_octal(raw:[u8])->Option<u64> {
+    let value=0u64
+    let digits=0u64
+    let ended=false
+    for c in raw {
+        if c==0u8 || c==32u8 {
+            if c==0u8 && digits==0u64 {return .None}
+            if digits>0u64 {ended=true}
+        } else {
+            if ended || c<48u8 || c>55u8 || digits>=11u64 {return .None}
+            value=value*8u64+(c-48u8).to_u64()
+            digits+=1u64
+        }
+    }
+    if digits==0u64 {.None} else {.Some(value)}
+}
+
 fn deb_tar_entry(data:[u8],at:u64,control:bool)->Option<DebTarEntry> {
     if data.len-at<512u64 {return .None}
     let hdr=data[at..at+512u64]
-    if hdr[257u64..262u64]!=std.bytes.of_str("ustar").view_of() || !all_zero(hdr[345u64..500u64]) {return .None}
-    let .Some(expected)=octal(hdr[148u64..156u64]) else {return .None}
+    if hdr[257u64..265u64]!=[117u8,115u8,116u8,97u8,114u8,32u8,32u8,0u8] || !all_zero(hdr[329u64..512u64]) {return .None}
+    if header_text(hdr[265u64..297u64])!=.Some("root") || header_text(hdr[297u64..329u64])!=.Some("root") || deb_octal(hdr[136u64..148u64]).is_none() {return .None}
+    let .Some(expected)=deb_octal(hdr[148u64..156u64]) else {return .None}
     let sum=0u64
     for i in 0u64..512u64 {sum+=if i>=148u64 && i<156u64 {32u64} else {hdr[i].to_u64()}}
     if sum!=expected {return .None}
@@ -40,23 +62,29 @@ fn deb_tar_entry(data:[u8],at:u64,control:bool)->Option<DebTarEntry> {
     let link=kind==50u8
     if !directory && !regular && !link {return .None}
     if !deb_safe_name(name,directory,control) {return .None}
-    let .Some(size)=octal(hdr[124u64..136u64]) else {return .None}
-    let .Some(mode)=octal(hdr[100u64..108u64]) else {return .None}
-    let .Some(uid)=octal(hdr[108u64..116u64]) else {return .None}
-    let .Some(gid)=octal(hdr[116u64..124u64]) else {return .None}
+    let .Some(size)=deb_octal(hdr[124u64..136u64]) else {return .None}
+    let .Some(mode)=deb_octal(hdr[100u64..108u64]) else {return .None}
+    let .Some(uid)=deb_octal(hdr[108u64..116u64]) else {return .None}
+    let .Some(gid)=deb_octal(hdr[116u64..124u64]) else {return .None}
     if uid!=0u64 || gid!=0u64 || mode>511u64 || size>MAX_ASSET || ((directory || link) && size!=0u64) {return .None}
+    if directory && mode!=493u64 {return .None}
     if link {
+        if mode!=511u64 {return .None}
         let .Some(target)=header_text(hdr[157u64..257u64]) else {return .None}
         if control || !((name=="./usr/bin/hemato-browser" && target=="../../opt/hemato-browser/run-browser.sh") || (name=="./usr/bin/hemato-headless" && target=="../../opt/hemato-browser/bin/hemato-headless")) {return .None}
     } else {
-        if (mode&18u64)!=0u64 || !all_zero(hdr[157u64..257u64]) {return .None}
+        if !all_zero(hdr[157u64..257u64]) {return .None}
+        if regular {
+            let executable=name.starts_with("./opt/hemato-browser/bin/") || name=="./opt/hemato-browser/run-browser.sh" || name=="./opt/hemato-browser/run-demo.sh" || name=="./opt/hemato-browser/run-embedded-demo.sh"
+            if mode!=(if executable {493u64} else {420u64}) || size==0u64 {return .None}
+        }
         if name=="./usr/bin/hemato-browser" || name=="./usr/bin/hemato-headless" {return .None}
     }
     let padded=((size+511u64)/512u64)*512u64
     let offset=at+512u64
     if padded>data.len-offset || !all_zero(data[offset+size..offset+padded]) {return .None}
     let path=if directory {name[0u64..name.len()-1u64].clone()} else {name}
-    .Some(DebTarEntry{name:path,offset:offset,size:size,kind:kind})
+    .Some(DebTarEntry{name:path,offset:offset,size:size,kind:kind,mode:mode})
 }
 
 fn deb_tar_entries(data:[u8],control:bool)->Option<Vec<DebTarEntry>> {
@@ -86,16 +114,47 @@ fn deb_tar_text(data:[u8],entries:Vec<DebTarEntry>,path:str)->Option<str> {
     .None
 }
 
-fn deb_payload_valid(raw:[u8],tag:str,commit:str)->bool {
-    let .Some(entries)=deb_tar_entries(raw,false) else {return false}
+/// Shared minimum runtime layout retained across package installation.
+fn required_deb_files()->Vec<str> {
+    ["run-browser.sh","bin/hemato-browser","bin/hemato-broker","bin/hemato-headless","bin/hemato-renderer","bin/hemato-session-renderer","bin/hemato-network","bin/hemato-updater","bin/hemato-sandbox-probe"]
+}
+
+fn deb_entry_exists(entries:Vec<DebTarEntry>,path:str,kind:u8,mode:u64)->bool {
+    for e in entries {
+        if e.name==path && e.mode==mode && (e.kind==kind || (kind==48u8 && e.kind==0u8)) {
+            return kind==53u8 || kind==50u8 || e.size>0u64
+        }
+    }
+    false
+}
+
+fn deb_payload_engine(raw:[u8],tag:str,commit:str)->Option<str> {
+    let .Some(entries)=deb_tar_entries(raw,false) else {return .None}
+    for dir in [".","./opt","./opt/hemato-browser","./opt/hemato-browser/bin","./opt/hemato-browser/examples","./usr","./usr/bin","./usr/share","./usr/share/applications"] {
+        if !deb_entry_exists(entries,dir,53u8,493u64) {return .None}
+    }
+    for name in required_deb_files() {
+        if !deb_entry_exists(entries,"./opt/hemato-browser/$name",48u8,493u64) {return .None}
+    }
+    if !deb_entry_exists(entries,"./opt/hemato-browser/examples/hello.html",48u8,420u64) ||
+        !deb_entry_exists(entries,"./usr/share/applications/hemato-browser.desktop",48u8,420u64) ||
+        !deb_entry_exists(entries,"./usr/bin/hemato-browser",50u8,511u64) ||
+        !deb_entry_exists(entries,"./usr/bin/hemato-headless",50u8,511u64) {return .None}
     if deb_tar_text(raw,entries,"./opt/hemato-browser/INSTALLER_VERSION")!=.Some("$tag\n") ||
-        deb_tar_text(raw,entries,"./opt/hemato-browser/SOURCE_COMMIT")!=.Some("$commit\n") {return false}
-    let .Some(engine)=deb_tar_text(raw,entries,"./opt/hemato-browser/SOURCE_BLOODIUM_COMMIT") else {return false}
-    engine.len()==41u64 && engine.ends_with("\n") && hemato.updates.valid_hex(engine.trim(),40u64)
+        deb_tar_text(raw,entries,"./opt/hemato-browser/SOURCE_COMMIT")!=.Some("$commit\n") {return .None}
+    let .Some(engine)=deb_tar_text(raw,entries,"./opt/hemato-browser/SOURCE_BLOODIUM_COMMIT") else {return .None}
+    if engine.len()==41u64 && engine.ends_with("\n") && hemato.updates.valid_hex(engine.trim(),40u64) {.Some(engine)} else {.None}
 }
 
 fn deb_control_valid(raw:[u8])->bool {
     let .Some(entries)=deb_tar_entries(raw,true) else {return false}
     for e in entries {if e.name=="./control" && (e.kind==48u8 || e.kind==0u8) && e.size>0u64 {return true}}
     false
+}
+
+
+test "Debian numeric fields reject leading NUL accepted by some tar readers" {
+    assert deb_octal([0u8,48u8,49u8,0u8]).is_none()
+    assert deb_octal([32u8,48u8,49u8,0u8,32u8])==.Some(1u64)
+    assert deb_octal([48u8,0u8,49u8]).is_none()
 }

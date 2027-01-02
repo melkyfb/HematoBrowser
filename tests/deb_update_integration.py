@@ -7,14 +7,19 @@ and package database are real. No host package or privilege change.
 """
 import hashlib
 import json
+import lzma
 import os
 from pathlib import Path
 import struct
+import shutil
 import subprocess
 import tempfile
 import time
 
 UPDATER = Path(os.environ["UPDATER"]).resolve()
+RUNTIME = Path(os.environ.get("DEB_RUNTIME_BIN", str(UPDATER.parent))).resolve()
+REPO_ROOT = Path(__file__).resolve().parent.parent
+RUNTIME_NAMES = ["hemato-browser","hemato-broker","hemato-headless","hemato-renderer","hemato-session-renderer","hemato-network","hemato-sandbox-probe"]
 TAG = "v0.1.0-alpha.2"
 COMMIT = "a" * 40
 ENGINE = "b" * 40
@@ -36,9 +41,23 @@ def package(work, alpha, *, name="hemato-browser", arch="amd64", stamp=None, bad
     (data / "INSTALLER_VERSION").write_text(f"{stamp or f'v0.1.0-alpha.{alpha}'}\n")
     (data / "SOURCE_COMMIT").write_text(COMMIT + "\n")
     (data / "SOURCE_BLOODIUM_COMMIT").write_text(ENGINE + "\n")
+    (data/"bin").mkdir()
+    shutil.copyfile(UPDATER,data/"bin/hemato-updater")
+    for binary in RUNTIME_NAMES:
+        shutil.copyfile(RUNTIME/binary, data/"bin"/binary)
+    shutil.copyfile(REPO_ROOT/"packaging/linux/run-browser.sh",data/"run-browser.sh")
+    (data/"examples").mkdir()
+    shutil.copyfile(REPO_ROOT/"vendor/bloodium/examples/hello.html",data/"examples/hello.html")
+    (root/"usr/bin").mkdir(parents=True)
+    (root/"usr/share/applications").mkdir(parents=True)
+    (root/"usr/bin/hemato-browser").symlink_to("../../opt/hemato-browser/run-browser.sh")
+    (root/"usr/bin/hemato-headless").symlink_to("../../opt/hemato-browser/bin/hemato-headless")
+    shutil.copyfile(REPO_ROOT/"packaging/linux/hemato-browser.desktop",root/"usr/share/applications/hemato-browser.desktop")
     for entry in root.rglob("*"):
-        entry.chmod(0o755 if entry.is_dir() else 0o644)
+        if not entry.is_symlink(): entry.chmod(0o755 if entry.is_dir() else 0o644)
     root.chmod(0o755)
+    for executable in (data/"bin").iterdir(): executable.chmod(0o755)
+    (data/"run-browser.sh").chmod(0o755)
     if bad == "script":
         postinst = root / "DEBIAN/postinst"
         postinst.write_text("#!/bin/sh\nexit 99\n")
@@ -53,9 +72,20 @@ def package(work, alpha, *, name="hemato-browser", arch="amd64", stamp=None, bad
         (data / "untrusted-link").symlink_to("/etc/passwd")
     elif bad == "writable":
         (data / "SOURCE_COMMIT").chmod(0o666)
+    elif bad == "missing-binary":
+        (data/"bin/hemato-network").unlink()
+    elif bad == "nonexecutable":
+        (data/"bin/hemato-browser").chmod(0o644)
+    elif bad == "missing-alias":
+        (root/"usr/bin/hemato-browser").unlink()
+    elif bad == "shared-dir-mode":
+        (root/"usr/bin").chmod(0o700)
     output = work / (root.name + ".deb")
     subprocess.run(["dpkg-deb", "--root-owner-group", "--build", root, output], check=True, capture_output=True)
-    return output.read_bytes()
+    data=output.read_bytes()
+    output.unlink()
+    shutil.rmtree(root)
+    return data
 
 
 def frame(data, *, tag=TAG, commit=COMMIT, digest=None, bundle=b"fixture-provenance"):
@@ -71,11 +101,33 @@ with tempfile.TemporaryDirectory(prefix="hemato-deb-namespace-") as tmp:
     wrong_name = package(work, 2, name="different-browser")
     wrong_stamp = package(work, 2, stamp="v0.1.0-alpha.9")
     wrong_arch = package(work, 2, arch="all")
-    invalid_layouts = [package(work,2,bad=kind) for kind in ("script","path","link","writable")]
+    invalid_layouts = [package(work,2,bad=kind) for kind in ("script","path","link","writable","missing-binary","nonexecutable","missing-alias","shared-dir-mode")]
     inspect_file = work / "candidate.deb"
     inspect_file.write_bytes(candidate)
     preflight = subprocess.run([UPDATER, "--inspect-deb", inspect_file, TAG, COMMIT], capture_output=True)
     assert preflight.returncode == 0, (preflight.returncode, preflight.stdout, preflight.stderr)
+    # Construct a GNU tar/dpkg parser differential without installing it.
+    malformed = bytearray(subprocess.check_output(["dpkg-deb","--fsys-tarfile",inspect_file]))
+    offset = 0
+    while malformed[offset:offset+512] != bytes(512):
+        header = malformed[offset:offset+512]
+        size = int(header[124:136].strip(b"\x00 "),8)
+        if header[:100].split(b"\x00",1)[0].endswith(b"/INSTALLER_VERSION"):
+            header[124]=0  # leading NUL before octal digits
+            header[148:156]=b"        "
+            header[148:156]=f"{sum(header):06o}\0 ".encode()
+            malformed[offset:offset+512]=header
+            break
+        offset += 512 + ((size+511)//512)*512
+    else:
+        raise AssertionError("missing numeric-header mutation target")
+    def ar_member(name,data):
+        h=(f"{name + '/':<16}{0:<12}{0:<6}{0:<6}{100644:<8}{len(data):<10}\x60\n").encode()
+        assert len(h)==60
+        return h+data+(b"\n" if len(data)%2 else b"")
+    bad_numeric=b"!<arch>\n"+ar_member("debian-binary",b"2.0\n")+ar_member(
+        "control.tar.xz", lzma.compress(subprocess.check_output(["dpkg-deb","--ctrl-tarfile",inspect_file])))+ar_member("data.tar.xz",lzma.compress(malformed))
+    invalid_layouts.append(bad_numeric)
     for index, payload in enumerate(invalid_layouts):
         rejected = work / f"bad-{index}.deb"
         rejected.write_bytes(payload)
@@ -132,18 +184,47 @@ print({REPO!r})
     db.mkdir()
     (db / "status").write_text("")
     opt = work / "opt"
-    opt.mkdir()
+    opt.mkdir(mode=0o755)
+    opt.chmod(0o755)
     logs = work / "logs"
     logs.mkdir()
     scratch=work/"scratch"
     scratch.mkdir()
+    scratch.chmod(0o1777)
+    usr=work/"usr"
+    usr.mkdir(mode=0o755)
+    usr.chmod(0o755)
+    usrbin=usr/"bin"
+    usrbin.mkdir(mode=0o755)
+    usrbin.chmod(0o755)
+    share=usr/"share"
+    share.mkdir(mode=0o755)
+    share.chmod(0o755)
+    # Read-only real tools and libraries, but private root-owned shared
+    # destination directories. Host root maps to nobody inside this
+    # namespace, so bind the package-owned ancestors explicitly.
+    for tool in Path("/usr/bin").iterdir():
+        if tool.name not in ("hemato-browser","hemato-headless","curl","gh"):
+            (usrbin/tool.name).symlink_to("/tmp/real-usr/bin/"+tool.name)
+    for entry in Path("/usr/share").iterdir():
+        if entry.name!="applications":
+            (share/entry.name).symlink_to("/tmp/real-usr/share/"+entry.name)
+    shutil.copy2(curl,usrbin/"curl")
+    shutil.copy2(gh,usrbin/"gh")
+    applications=share/"applications"
+    applications.mkdir(mode=0o755)
+    applications.chmod(0o755)
     bwrap = ["bwrap", "--unshare-user", "--uid", "0", "--gid", "0",
              "--unshare-net", "--die-with-parent", "--ro-bind", "/", "/",
              "--dev", "/dev", "--proc", "/proc", "--bind", str(scratch), "/tmp",
              "--bind", str(db), "/var/lib/dpkg", "--bind", str(opt), "/opt",
-             "--bind", str(logs), "/var/log", "--ro-bind", str(curl), "/usr/bin/curl",
-             "--ro-bind", str(gh), "/usr/bin/gh",
-             "--ro-bind", str(old_file), "/tmp/old.deb"]
+             "--bind", str(logs), "/var/log", "--ro-bind", "/usr", "/tmp/real-usr",
+             "--bind", str(usr), "/usr"]
+    for name in ("lib", "lib64", "libexec", "sbin", "local"):
+        if Path("/usr",name).exists():
+            (usr/name).mkdir(mode=0o755)
+            bwrap += ["--ro-bind", "/usr/"+name, "/usr/"+name]
+    bwrap += ["--ro-bind", str(old_file), "/tmp/old.deb"]
     # The updater path may itself be under /tmp, which our isolated tmpfs
     # masks; bind the binary explicitly.
     bwrap += ["--ro-bind", str(UPDATER), "/tmp/hemato-updater"]
@@ -157,9 +238,19 @@ print({REPO!r})
     assert first.returncode == 0, (first.stdout, first.stderr)
     stamp = opt / "hemato-browser/INSTALLER_VERSION"
     assert stamp.read_text() == "v0.1.0-alpha.1\n"
+    # Existing writable or symlinked package destinations fail before input.
+    existing=opt/"hemato-browser/examples"
+    existing.chmod(0o777)
+    assert run(["/opt/hemato-browser/bin/hemato-updater","--install-deb-stdin"],frame(candidate)).returncode!=0
+    existing.chmod(0o755)
+    existing.rename(existing.with_name("examples-old"))
+    existing.symlink_to("/tmp")
+    assert run(["/opt/hemato-browser/bin/hemato-updater","--install-deb-stdin"],frame(candidate)).returncode!=0
+    existing.unlink()
+    existing.with_name("examples-old").rename(existing)
     # A stalled stream must be bounded before any package operation.
     started=time.monotonic()
-    with subprocess.Popen(bwrap+["--","/tmp/hemato-updater","--install-deb-stdin"],
+    with subprocess.Popen(bwrap+["--","/opt/hemato-browser/bin/hemato-updater","--install-deb-stdin"],
                           stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env) as stalled:
         try:
             assert stalled.wait(timeout=40)==12
@@ -169,6 +260,18 @@ print({REPO!r})
                 stalled.kill()
                 stalled.wait()
     assert stamp.read_text()=="v0.1.0-alpha.1\n"
+    # A missing sticky bit or noncanonical optional verifier cannot
+    # authorize a root transaction, even when supplied a good frame.
+    scratch.chmod(0o0777)
+    assert run(["/opt/hemato-browser/bin/hemato-updater","--install-deb-stdin"],frame(candidate)).returncode!=0
+    scratch.chmod(0o1777)
+    ghcopy=usrbin/"gh"
+    ghcopy.rename(usrbin/"gh-real")
+    ghcopy.symlink_to("gh-real")
+    assert run(["/opt/hemato-browser/bin/hemato-updater","--install-deb-stdin"],frame(candidate)).returncode!=0
+    ghcopy.unlink()
+    (usrbin/"gh-real").rename(ghcopy)
+    assert stamp.read_text()=="v0.1.0-alpha.1\n"
     for bad in [
         b"bad", frame(candidate, digest="0" * 64),
         frame(candidate + b"tampered"), frame(wrong_name), frame(wrong_stamp),
@@ -176,16 +279,16 @@ print({REPO!r})
         frame(candidate, commit="c"*40), frame(candidate, bundle=b"invalid"),
         *(frame(data) for data in invalid_layouts),
     ]:
-        outcome = run(["/tmp/hemato-updater", "--install-deb-stdin"], bad)
+        outcome = run(["/opt/hemato-browser/bin/hemato-updater", "--install-deb-stdin"], bad)
         assert outcome.returncode != 0, (outcome.returncode, outcome.stdout, outcome.stderr)
         assert stamp.read_text() == "v0.1.0-alpha.1\n"
         assert not list(scratch.glob("hemato-deb.*"))
-    result = run(["/tmp/hemato-updater", "--install-deb-stdin"], frame(candidate))
+    result = run(["/opt/hemato-browser/bin/hemato-updater", "--install-deb-stdin"], frame(candidate))
     assert result.returncode == 0, (result.returncode, result.stdout, result.stderr)
     assert stamp.read_text() == TAG + "\n"
     assert not list(scratch.glob("hemato-deb.*"))
     query = run(["/usr/bin/dpkg-query", "-W", "-f=${Version}", "hemato-browser:amd64"])
     assert query.stdout == b"0.1.0~alpha.2", query
-    replay = run(["/tmp/hemato-updater", "--install-deb-stdin"], frame(candidate))
+    replay = run(["/opt/hemato-browser/bin/hemato-updater", "--install-deb-stdin"], frame(candidate))
     assert replay.returncode != 0 and stamp.read_text() == TAG + "\n"
     print("ok - real isolated dpkg upgrade from private owner-checked bytes; malformed, tampered, wrong identity/stamp/arch, arbitrary paths, scripts, symlinks, writable files, downgrade and replay rejected")
