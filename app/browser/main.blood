@@ -289,10 +289,14 @@ fn public_chrome(d:u64,win:u64,gc:u64,width:u32,editor:AddressEditor,status:str,
     label(d,win,gc,22i32,96i32,"BLOODIUM",0xe6edf6u64)
     let notice=if status.len()>0u64 {status.clone()} else if current_page(nav) is .Web{..} {"Experimental HTTPS - scripts off"} else {"Local page - Ctrl+L to navigate"}
     let status_color=if status.starts_with("Loading") {0x65c4efu64} else if status.contains("failed") || status.contains("blocked") || status.contains("Invalid") {0xffa0a0u64} else {0x9daec0u64}
-    let limit=if width>=260u32 {(width-248u32).to_u64()/6u64} else if width>106u32 {(width-106u32).to_u64()/6u64} else {0u64}
+    let limit=if width>=340u32 {(width-316u32).to_u64()/6u64} else if width>=260u32 {(width-248u32).to_u64()/6u64} else if width>106u32 {(width-106u32).to_u64()/6u64} else {0u64}
     let notice=if limit<33u64 && notice=="Experimental HTTPS - scripts off" {"HTTPS lab; JS off"} else {notice}
     let clipped=notice[0u64..notice.floor_char_boundary(std.num.min(notice.len(),limit))].clone()
     label(d,win,gc,106i32,96i32,clipped,status_color)
+    if width>=340u32 {
+        rect(d,win,gc,(width-190u32).to_i32(),82i32,64u32,22u32,0x202b38u64)
+        label(d,win,gc,(width-184u32).to_i32(),97i32,"Update",0xe6edf6u64)
+    }
     if width>=260u32 {
         let saved=bookmark_index(bookmarks,current_page(nav)).is_some()
         rect(d,win,gc,(width-122u32).to_i32(),82i32,56u32,22u32,if saved {0xb38a40u64} else {0x202b38u64})
@@ -327,6 +331,25 @@ fn draw_bookmarks(d:u64,win:u64,gc:u64,width:u32,height:u32,b:Bookmarks) needs {
     }
 }
 
+fn update_notice(status:str)->bool {
+    status.starts_with("Update ") || status.starts_with("Updates require") || status=="No eligible newer release found"
+}
+
+// Browser chrome, not a rendered web document. The release page is fixed and
+// displayed for manual installation; no downloaded program is launched.
+fn draw_update_notice(d:u64,win:u64,gc:u64,width:u32,height:u32,status:str) needs {X11} {
+    if !update_notice(status) || width<24u32 || height<=108u32 {return}
+    let panel_w=std.num.min(width-16u32,720u32)
+    rect(d,win,gc,8i32,108i32,panel_w,std.num.min(height-108u32,90u32),0x202b38u64)
+    let cap=if panel_w>24u32 {(panel_w-24u32).to_u64()/6u64} else {0u64}
+    let lines:Vec<str>=[status.clone(),"Official releases: github.com/melkyfb/HematoBrowser/releases","Unsigned builds: download and install manually. Click to dismiss."]
+    for i in 0u64..lines.len() {
+        let line=lines[i]
+        let y=130u64+24u64*i
+        if y<height.to_u64() {label(d,win,gc,20i32,y.to_i32(),line[0u64..line.floor_char_boundary(std.num.min(cap,line.len()))].clone(),0xe6edf6u64)}
+    }
+}
+
 fn redraw(d: u64, win: u64, gc: u64, surface:RasterSurface, interactive: bool, public:bool, width:u32,height:u32, nav: Navigation, editor: AddressEditor, status: str,tabs:Vec<BrowserTab>,active:u64,bookmarks:Bookmarks) needs { X11 } {
     let top=if public {PUBLIC_CHROME_HEIGHT} else if interactive {CHROME_HEIGHT} else {0u32}
     if height>top {
@@ -342,7 +365,7 @@ fn redraw(d: u64, win: u64, gc: u64, surface:RasterSurface, interactive: bool, p
         }
         let _=X11.copy_area(d,surface.backing,win,gc,0i32,0i32,visible_w,visible_h,0i32,top.to_i32())
     }
-    if public {public_chrome(d,win,gc,width,editor,status,nav,tabs,active,bookmarks);draw_bookmarks(d,win,gc,width,height,bookmarks)}
+    if public {public_chrome(d,win,gc,width,editor,status,nav,tabs,active,bookmarks);draw_bookmarks(d,win,gc,width,height,bookmarks);if !bookmarks.opened {draw_update_notice(d,win,gc,width,height,status)}}
     else if interactive { chrome(d, win, gc, editor, status, nav) }
     let _ = X11.flush(d)
 }
@@ -402,7 +425,7 @@ fn animation_budget(live:Option<bloodium.broker.LiveSession>)->u64 {
     if live is .Some(s) {bloodium.broker.session_messages_remaining(s).to_u64()} else {0u64}
 }
 
-fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool, session_mode: bool, mut live: Option<bloodium.broker.LiveSession>, initial_max: u16,responsive_ui:bool) -> bool needs { X11, std.sys.Process, std.sys.Clock } {
+fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool, session_mode: bool, mut live: Option<bloodium.broker.LiveSession>, initial_max: u16,responsive_ui:bool) -> bool needs { X11, std.sys.Process, std.sys.Clock, std.sys.Env } {
     if !(std.os.host_arch_raw() is .Some(std.os.CpuArch.X86_64)) { return false }
     let d = X11.open(0u64)
     if d == 0u64 { return false }
@@ -589,6 +612,13 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                     }
                 }
                 bookmarks.opened=false
+            } else if public && update_notice(status) && y>=108u64 && y<198u64 {
+                status=""
+            } else if public && width>=340u32 && y>=82u64 && y<104u64 && x>=(width-190u32).to_u64() && x<(width-126u32).to_u64() {
+                cancel_pending(mut pending)
+                status="Checking updates..."
+                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks)
+                status=check_release(std.sys.Env.var("HEMATO_INSTALLED_VERSION")??"")
             } else if public && width>=260u32 && y>=82u64 && y<104u64 && x>=(width-122u32).to_u64() {
                 if x<(width-66u32).to_u64() {status=bookmark_toggle(mut bookmarks,current_page(nav))}
                 else if x>=(width-62u32).to_u64() && x<(width-6u32).to_u64() {
@@ -643,7 +673,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
             }
         }
         if kind == 4u64 && session_mode && (button == 4u64 || button == 5u64) {
-            if public && bookmarks.opened {continue}
+            if public && (bookmarks.opened || update_notice(status)) {continue}
             let x = event[8] & 0xffffffffu64
             let y = event[8] >> 32u64
             if pending.is_none() && live.is_some() && x<width.to_u64() && y<height.to_u64() && x < surface.width.to_u64() && y >= top.to_u64() && y < top.to_u64() + surface.height.to_u64() {
@@ -667,6 +697,12 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                     if bookmark_page(bookmarks,bookmarks.selected) is .Some(page) {action=.Some(Action.Navigate(page))}
                     bookmarks.opened=false
                 }
+            } else if public && update_notice(status) && keysym==0xff1bu64 {status=""}
+            else if public && (modifiers&5u64)==5u64 && (keysym==117u64 || keysym==85u64) {
+                cancel_pending(mut pending)
+                status="Checking updates..."
+                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks)
+                status=check_release(std.sys.Env.var("HEMATO_INSTALLED_VERSION")??"")
             } else if public && (modifiers&4u64)!=0u64 && (keysym==100u64 || keysym==68u64) {
                 status=bookmark_toggle(mut bookmarks,current_page(nav))
             } else if public && (modifiers&4u64)!=0u64 && (keysym==116u64 || keysym==84u64) {tab_action=.Some(TabAction.New)}
@@ -811,6 +847,10 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock } {
     let args = std.os.args()
+    if args.len()==1u64 && args[0]=="--check-updates" {
+        std.sys.Stdio.eprintln(check_release(std.sys.Env.var("HEMATO_INSTALLED_VERSION")??""))
+        return 0u8
+    }
     if args.len()==2u64 && args[0]=="--embedded-local-ui" {
         let renderer=args[1].clone()
         if !renderer.starts_with("/") || renderer.len()>4096u64 {return 1u8}

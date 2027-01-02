@@ -1,9 +1,48 @@
 # Distribution and automatic update architecture
 
-**Status: design only.** No background updater, update check, privileged
-download/execution or repository enrolment ships with this pre-alpha.
+**Status: explicit Linux release discovery only.** The native browser's
+Update control (or Ctrl+Shift+U) checks the installed channel on demand.
+There is no background updater, privileged download/execution or
+repository enrolment.
 Installers are unsigned. GitHub releases are the authoritative release
 location, not a replacement for a cryptographic update trust root.
+
+## Current Linux checkpoint
+
+- The browser-owned Update button and Ctrl+Shift+U show a native outcome
+  panel and the official GitHub release page. A versioned installation
+  explicitly checks its own channel (alpha or stable); no navigation or
+  page data can request or configure the update worker.
+- The launcher obtains the exact version from local `INSTALLER_VERSION`.
+  Tagged Linux archives include this same version and launcher; installer
+  assembly refuses a tag inconsistent with the archive. An unversioned
+  launcher disables discovery rather than treating a compile date or
+  arbitrary Git revision as a release version.
+- Discovery runs the distribution's `/usr/bin/curl` directly as a bounded
+  child process, with a fixed GitHub API endpoint for the newest ten
+  releases, OS CA validation, HTTPS-only transport, no redirects, empty
+  environment, disabled curl config and proxy, no auth, cookies or page
+  input. Only a successful HTTP 200, UTF-8 response of at most 2 MiB
+  within six seconds is considered. No external dependencies enter the
+  renderer or Bloodium engine.
+- The bounded SemVer parser uses the same version range as installer
+  packaging, ignores equal/older releases, draft/mismatched channel
+  releases and wrong repository URLs. It requires both the exact Linux
+  x86-64 portable archive and matching SHA-256 companion. It displays
+  only a validated tag and the fixed official release location. The check
+  is currently synchronous with the explicit UI action; timeout is
+  bounded and the existing page is preserved.
+- The CLI diagnostic `hemato-browser --check-updates` uses the same
+  locally supplied `HEMATO_INSTALLED_VERSION` as the launcher. Missing or
+  invalid versions fail closed. No downloads, checksum comparison,
+  extraction, package manager invocation or installation occur. Users
+  must manually obtain and verify the artifacts at the
+  [official release page](https://github.com/melkyfb/HematoBrowser/releases).
+- Unsigned discovery metadata is advisory, not an authenticated publisher
+  manifest. A matching SHA-256 companion indicates that a digest is
+  available; it does not verify downloaded bytes or authenticate a
+  publisher. Windows update discovery and authenticated automatic
+  activation remain future work.
 
 ## Decisions
 
