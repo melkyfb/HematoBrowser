@@ -280,6 +280,14 @@ In the experimental HTTPS window, Ctrl+D or the **Save** button toggles the curr
 
 Actual X11 chrome from a deterministic isolated integration fixture, not a live website or mockup.
 
+## Native tab history
+
+In the experimental HTTPS window, Ctrl+H or **List → History** opens the active tab's existing committed history (up to 64 addresses, newest first). The cyan asterisk marks the current entry. Use Up/Down, Home/End, Enter or click a row to jump directly to a successful navigation entry; Escape dismisses. A successful jump preserves the Forward branch and a failed acquisition preserves the prior page and cursor. Opening history dismisses an unsubmitted address and cancels in-flight acquisition. The popup provides no additional tracking or persistent history: other tabs' entries are not collected or displayed.
+
+![Actual native tab history picker](docs/screenshots/tab-history-picker.png)
+
+Actual X11 chrome from a deterministic isolated integration fixture, without live network access.
+
 ## Native BEF host preview
 
 HematoBrowser is the first application consumer of the pinned, independent [Bloodium Embedded Framework](https://github.com/melkyfb/Bloodium/blob/2747f2afd60b90ec4946837d05f56602fee32194/docs/EMBEDDED_FRAMEWORK.md). Open the trusted local fixture in an embedded X11 window, without the address bar or browser navigation:

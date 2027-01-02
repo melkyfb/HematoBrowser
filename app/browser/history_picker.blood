@@ -1,0 +1,58 @@
+/// View onto the active tab's existing committed history; no extra URL store.
+namespace app.browser
+
+@derive(Copy)
+struct HistoryPicker {
+    opened:bool
+    selected:u64
+}
+
+fn closed_history()->HistoryPicker {HistoryPicker{opened:false,selected:0u64}}
+
+fn open_history(mut h:HistoryPicker,n:Navigation) {
+    h.opened=true
+    h.selected=n.history.len()-1u64-n.cursor
+}
+
+fn history_index(n:Navigation,row:u64)->Option<u64> {
+    if row>=n.history.len() {return .None}
+    .Some(n.history.len()-1u64-row)
+}
+
+fn history_select(mut h:HistoryPicker,n:Navigation,previous:bool) {
+    if previous {
+        if h.selected>0u64 {h.selected-=1u64}
+    } else if h.selected+1u64<n.history.len() {h.selected+=1u64}
+}
+
+fn history_action(n:Navigation,row:u64)->Option<Action> {
+    let .Some(index)=history_index(n,row) else {return .None}
+    if index==n.cursor {return .None}
+    .Some(Action.Jump{index:index})
+}
+
+fn history_rows(height:u32)->u64 {
+    if height<160u32 {0u64} else {std.num.min(64u64,((height-136u32)/24u32).to_u64())}
+}
+
+fn history_first(h:HistoryPicker,rows:u64)->u64 {
+    if rows==0u64 || h.selected<rows {0u64} else {h.selected-rows+1u64}
+}
+
+test "history picker reverses only the active navigation and keeps selected row visible" {
+    let n=initial_navigation()
+    commit_navigation(mut n,Action.Navigate(Page.Demo))
+    commit_navigation(mut n,Action.Navigate(Page.Web{url:"https://example.com/"}))
+    let h=closed_history()
+    open_history(mut h,n)
+    assert h.selected==0u64 && history_action(n,0u64).is_none()
+    history_select(mut h,n,false)
+    assert history_index(n,h.selected) is .Some(1u64)
+    assert history_action(n,h.selected) is .Some(Action.Jump{index:1u64})
+    assert history_first(h,1u64)==1u64
+    history_select(mut h,n,false)
+    history_select(mut h,n,false)
+    assert h.selected==2u64
+    assert history_index(n,3u64).is_none()
+    assert history_rows(159u32)==0u64 && history_rows(160u32)==1u64
+}
