@@ -765,3 +765,23 @@ malformed restore, retry and scoped completion; the upstream engine tests
 continue covering saved viewport restoration, clamping and cleanup.
 This is a bounded trusted-local preview, not automatic tab discarding or
 persistent session/credential restoration.
+
+## Engine pin: combined decorations and view metadata inventory
+
+The product gitlink points to Bloodium
+`5168dd061cec20bb50c5c9f9b304abe700d54bbd` including engine PRs #16 and #17.
+Combined `text-decoration-line` keywords render underline, overline and
+line-through together. Shorthand, longhand, variables and cascade resets
+have scoped native coverage; propagation remains simplified, with no
+claim of continuous whitespace decoration, skip-ink, or custom metrics.
+
+The [BEF metadata inventory API](https://github.com/melkyfb/Bloodium/blob/5168dd061cec20bb50c5c9f9b304abe700d54bbd/docs/BEF_VIEW_SNAPSHOT.md)
+copies bounded scalar observations of view identities, current/historical
+frame tokens and geometry, operation stages, worker ownership and input
+readiness without polling or exposing pixels, native handles or credentials.
+Snapshots are not a liveness guarantee or session persistence. The Linux
+release harness runs the native snapshot regression. The host continues
+to use explicit background sleep and selection-driven restoration as
+documented above; no automatic suspension or snapshot API adoption is
+introduced by this pin. The screenshot, authenticated updater, Windows
+preview and existing trusted-local restrictions remain unchanged.
