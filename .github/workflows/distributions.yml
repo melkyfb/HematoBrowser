@@ -98,7 +98,7 @@ jobs:
           blood pkg fetch
           git diff --exit-code -- package.lock
           blood pkg fetch --frozen
-      - name: Build, test and package native Windows headless
+      - name: Build, test and package native Windows headless and trusted GUI preview
         shell: pwsh
         run: |
           # Select the installed Visual Studio x64 SDK and LLVM compiler.
@@ -126,6 +126,7 @@ jobs:
             dist/hemato-browser-windows-x86_64-headless.zip*
             dist/hemato-browser-windows-x86_64-headless.exe*
             dist/hemato-browser-windows-x86_64-headless.msi*
+            dist/hemato-browser-windows-x86_64-preview.zip*
           if-no-files-found: error
   prerelease:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v0.')
@@ -146,8 +147,8 @@ jobs:
           set -euo pipefail
           cd dist
           assets=()
-          for file in hemato-browser-linux-x86_64.{tar.gz,deb,rpm,bin} hemato-browser-windows-x86_64-headless.{zip,exe,msi}; do
+          for file in hemato-browser-linux-x86_64.{tar.gz,deb,rpm,bin} hemato-browser-windows-x86_64-headless.{zip,exe,msi} hemato-browser-windows-x86_64-preview.zip; do
             sha256sum -c "$file.sha256"
             assets+=("$file" "$file.sha256")
           done
-          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "HematoBrowser $GITHUB_REF_NAME (laboratory)" --notes 'Pre-alpha trusted-fixture laboratory. Linux: experimental X11/XWayland GUI and DEB/RPM/portable BIN installers. Windows: headless CLI only, no GUI or renderer sandbox; EXE contains the same MSI offered separately. Both native build and installer integration jobs passed. Packages are unsigned; SHA-256 is not authentication. Do not use for personal or untrusted browsing.' "${assets[@]}"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "HematoBrowser $GITHUB_REF_NAME (laboratory)" --notes 'Pre-alpha trusted-fixture laboratory. Linux: experimental X11/XWayland GUI and DEB/RPM/portable BIN installers. Windows: headless CLI and separate native trusted static GUI preview, no renderer sandbox; EXE contains the same MSI offered separately. Both native build and installer integration jobs passed. Packages are unsigned; SHA-256 is not authentication. Do not use for personal or untrusted browsing.' "${assets[@]}"

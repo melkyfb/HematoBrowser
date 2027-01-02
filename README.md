@@ -8,7 +8,7 @@
 
 HematoBrowser is an experimental browser built in Blood. **Bloodium** is its reusable web engine and, eventually, its standalone browser platform. [Bloodium](https://github.com/melkyfb/Bloodium) is an independent engine repository pinned at `vendor/bloodium` as a Git submodule. Neither embeds Chromium, Blink, V8 or WebKit. Chromium's architecture is a reference, while web standards and reproducible conformance suites define behavior.
 
-**Status: pre-alpha laboratory software.** Trusted local fixtures and loopback HTTP are supported; an experimental headless HTTPS path now renders static public UTF-8 HTML with the pinned, unaudited Blood TLS 1.3 provider. Remote scripts are disabled. No production security or standards-conformance claim; do not enter credentials. Renderer children use preliminary Linux x86-64 seccomp and resource limits. The X11/XWayland laboratory supports bounded static public HTTPS pages with restricted same-origin resources, native navigation, keyboard shortcuts and up to four independent tabs. The legacy viewport is fixed at 800×600; an opt-in responsive mode supports bounded live reflow up to 1920×1200. Full CSS/JS conformance, general Internet navigation and native Windows GUI remain pending.
+**Status: pre-alpha laboratory software.** Trusted local fixtures and loopback HTTP are supported; an experimental headless HTTPS path now renders static public UTF-8 HTML with the pinned, unaudited Blood TLS 1.3 provider. Remote scripts are disabled. No production security or standards-conformance claim; do not enter credentials. Renderer children use preliminary Linux x86-64 seccomp and resource limits. The X11/XWayland laboratory supports bounded static public HTTPS pages with restricted same-origin resources, native navigation, keyboard shortcuts and up to four independent tabs. The legacy viewport is fixed at 800×600; an opt-in responsive mode supports bounded live reflow up to 1920×1200. Full CSS/JS conformance and general Internet navigation remain pending. A separately gated native Windows preview renders only a built-in trusted static fixture, with no navigation or Windows sandbox.
 
 **Priority:** complete the five [browser-first acceptance gates](docs/BROWSER_FIRST.md) before resuming work on Chrome extensions.
 
@@ -176,7 +176,7 @@ and the [browser-first gates](docs/BROWSER_FIRST.md).
 The native distribution pipeline produces a Linux X11/XWayland laboratory
 archive and a Windows x86-64 headless-only archive after their independent CI
 checks pass. The installer pipeline adds Linux DEB/RPM/per-user BIN and Windows
-headless MSI/offline EXE formats to subsequent verified releases. See [distribution instructions](docs/RELEASES.md). Neither package
+headless MSI/offline EXE formats to subsequent verified releases. See [distribution instructions](docs/RELEASES.md). The separate Windows [trusted GUI preview ZIP](docs/WINDOWS_PREVIEW.md) is generated only after its native window regression passes. No package
 is a production web browser; Windows has no GUI/sandbox implementation yet.
 Installers are unsigned laboratory artifacts. Automatic updates require the
 [signed update architecture](docs/UPDATES.md), not blind execution of a GitHub download.

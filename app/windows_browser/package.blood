@@ -1,0 +1,10 @@
+Package {
+    name: "app.windows_browser"
+    version: "0.1.0"
+    deps: [Dep { name: "bloodium" }, Dep { name: "gfx.raster" }]
+    caps: [.Stdio, .Env]
+    ffi: Ffi {
+        symbols: ["CreateWindowExA", "DestroyWindow", "IsWindow", "ShowWindow", "GetMessageA", "TranslateMessage", "DispatchMessageA", "GetClientRect", "BeginPaint", "EndPaint", "StretchDIBits", "InvalidateRect", "SetTimer", "KillTimer"]
+        windows: Link { libs: ["user32", "gdi32"] }
+    }
+}
