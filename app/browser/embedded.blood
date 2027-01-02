@@ -35,9 +35,7 @@ fn embedded_accept(d:u64,win:u64,visual:u64,gc:u64,mut view:EmbeddedDisplay,fram
     true
 }
 
-fn embedded_dispatch(d:u64,win:u64,visual:u64,gc:u64,mut view:EmbeddedDisplay,mut session:bloodium.embed.Session,command:bloodium.embed.Command) needs {X11,std.sys.Process,std.sys.Clock} {
-    if !view.accepting {return}
-    let outcome=bloodium.embed.dispatch(mut session,view.token,command)
+fn embedded_finish(d:u64,win:u64,visual:u64,gc:u64,mut view:EmbeddedDisplay,session:bloodium.embed.Session,move outcome:bloodium.embed.Outcome) needs {X11} {
     match move outcome {
         .Frame{frame}=>{
             if embedded_accept(d,win,visual,gc,mut view,frame) {
@@ -61,6 +59,54 @@ fn embedded_dispatch(d:u64,win:u64,visual:u64,gc:u64,mut view:EmbeddedDisplay,mu
             let _=X11.title(d,win,c"HematoBrowser - BEF trusted local (command rejected)")
         }
     }
+}
+
+/// Only one operation is accepted at a time. Wheel intents are offsets,
+/// not speculative frames; the latest resize remains owned by the window.
+@derive(Copy)
+struct EmbeddedInput {
+    in_flight:Option<bloodium.embed.Command>
+    queued_scroll:Option<u16>
+    click_fence:bool
+}
+
+fn collect_embedded_wheel(mut input:EmbeddedInput,current:u16,maximum:u16,up:bool) {
+    let base=if input.queued_scroll is .Some(offset) {offset}
+    else if input.in_flight is .Some(bloodium.embed.Command.Scroll{offset}) {offset}
+    else {current}
+    input.queued_scroll=.Some(wheel_target(std.num.min(base,maximum),maximum,up))
+}
+
+fn embedded_start_input(d:u64,win:u64,visual:u64,gc:u64,mut view:EmbeddedDisplay,mut session:bloodium.embed.Session,mut input:EmbeddedInput,command:bloodium.embed.Command) needs {X11,std.sys.Process,std.sys.Clock} {
+    if !view.accepting || bloodium.embed.has_pending_dispatch(session) {return}
+    input.click_fence=true
+    if bloodium.embed.has_pending_load(session) {
+        // The pinned engine rejects cooperative dispatch during a candidate
+        // load; retain its compatible synchronous old-document input path.
+        let outcome=bloodium.embed.dispatch(mut session,view.token,command)
+        embedded_finish(d,win,visual,gc,mut view,session,move outcome)
+        return
+    }
+    let started=bloodium.embed.begin_dispatch(mut session,view.token,command)
+    if started is .Started {
+        input.in_flight=.Some(command)
+        let _=X11.title(d,win,c"HematoBrowser - BEF trusted local (input pending)")
+    } else {
+        view.accepting=false
+        input.queued_scroll=.None
+        let _=X11.title(d,win,c"HematoBrowser - BEF trusted local (command rejected)")
+    }
+    let _=X11.flush(d)
+}
+
+test "embedded wheel coalesces against pending offset without changing committed state" {
+    let input=EmbeddedInput{in_flight:.Some(bloodium.embed.Command.Scroll{offset:120u16}),queued_scroll:.None,click_fence:false}
+    collect_embedded_wheel(mut input,0u16,600u16,false)
+    assert input.queued_scroll is .Some(240u16)
+    collect_embedded_wheel(mut input,0u16,600u16,true)
+    assert input.queued_scroll is .Some(120u16)
+    collect_embedded_wheel(mut input,0u16,100u16,false)
+    assert input.queued_scroll is .Some(100u16)
 }
 
 fn embedded_window(mut session:bloodium.embed.Session,initial:bloodium.embed.Frame,html:str)->bool needs {X11,std.sys.Process,std.sys.Clock} {
@@ -95,22 +141,57 @@ fn embedded_window(mut session:bloodium.embed.Session,initial:bloodium.embed.Fra
     embedded_present(d,win,gc,view,width,height)
     let event=Vec.filled(24u64,0u64)
     let resize_needed=false
+    let input=EmbeddedInput{in_flight:.None,queued_scroll:.None,click_fence:false}
     let burst=0u32
     loop {
+        // Drain clicks already queued against the previous visible frame.
+        // XSync is a local display-server fence, not a renderer wait; process
+        // the existing event queue before accepting new positional clicks.
+        if input.click_fence && !bloodium.embed.has_pending_dispatch(session) && !resize_needed && input.queued_scroll.is_none() && X11.pending(d)==0i32 {
+            let _=X11.sync(d,0i32)
+            if X11.pending(d)==0i32 {input.click_fence=false}
+        }
         // Coalesce resize notifications and retain the last accepted surface.
-        if resize_needed && X11.pending(d)==0i32 {
+        if resize_needed && !bloodium.embed.has_pending_dispatch(session) && X11.pending(d)==0i32 {
             resize_needed=false
             let (vw,vh)=desired_viewport(width,height,0u32)
             if view.accepting && (view.surface.width!=vw.to_u32() || view.surface.height!=vh.to_u32()) {
-                embedded_dispatch(d,win,visual,gc,mut view,mut session,.Resize{width:vw,height:vh})
+                embedded_start_input(d,win,visual,gc,mut view,mut session,mut input,.Resize{width:vw,height:vh})
             }
             embedded_present(d,win,gc,view,width,height)
+        }
+        // Only the latest absolute wheel target is retained. It is re-clamped
+        // to the last validated scroll extent after resize/dispatch completion.
+        if !resize_needed && !bloodium.embed.has_pending_dispatch(session) && X11.pending(d)==0i32 {
+            if input.queued_scroll is .Some(offset) {
+                input.queued_scroll=.None
+                let next=std.num.min(offset,view.max_scroll)
+                if view.accepting && next!=view.scroll {
+                    embedded_start_input(d,win,visual,gc,mut view,mut session,mut input,.Scroll{offset:next})
+                    embedded_present(d,win,gc,view,width,height)
+                }
+            }
+        }
+        if bloodium.embed.has_pending_dispatch(session) && (X11.pending(d)==0i32 || burst>=16u32) {
+            let budget=if X11.pending(d)==0i32 {10000000u64} else {1000000u64}
+            burst=0u32
+            let progress=bloodium.embed.poll_dispatch(mut session,budget)
+            match move progress {
+                .Complete{outcome}=>{
+                    input.in_flight=.None
+                    embedded_finish(d,win,visual,gc,mut view,session,move outcome)
+                    if !view.accepting {input.queued_scroll=.None;resize_needed=false}
+                    embedded_present(d,win,gc,view,width,height)
+                },
+                .Idle | .Pending=>{}
+            }
+            if X11.pending(d)==0i32 {continue}
         }
         // Advance exactly one candidate pipe operation before blocking for
         // native events. Idle polling waits at most 10ms; input bursts receive
         // a 1ms poll every 16 events so continuous input cannot starve loading.
-        // Candidate creation, dispatch and cleanup retain their own bounded
-        // synchronous work; this is cooperative, not hard real-time I/O.
+        // Candidate creation, synchronous input during replacement and cleanup
+        // retain bounded synchronous work; this is not hard real-time I/O.
         if bloodium.embed.has_pending_load(session) && (X11.pending(d)==0i32 || burst>=16u32) {
             let budget=if X11.pending(d)==0i32 {10000000u64} else {1000000u64}
             burst=0u32
@@ -120,6 +201,7 @@ fn embedded_window(mut session:bloodium.embed.Session,initial:bloodium.embed.Fra
                     match move outcome {
                         .Frame{frame}=>{
                             if embedded_accept(d,win,visual,gc,mut view,frame) {
+                                input.queued_scroll=.None;input.click_fence=true
                                 let _=X11.title(d,win,c"HematoBrowser - BEF trusted local")
                                 resize_needed=true
                             }
@@ -136,7 +218,7 @@ fn embedded_window(mut session:bloodium.embed.Session,initial:bloodium.embed.Fra
             if X11.pending(d)==0i32 {continue}
         }
         let _=X11.event(d,mut event.items.slice_mut(0u64,24u64))
-        if bloodium.embed.has_pending_load(session) {burst+=1u32} else {burst=0u32}
+        if bloodium.embed.has_pending_load(session) || bloodium.embed.has_pending_dispatch(session) {burst+=1u32} else {burst=0u32}
         let kind=event[0]&0xffffffffu64
         if kind==33u64 && event[4]==win && event[5]==wm_protocols && (event[6]&0xffffffffu64)==32u64 && event[7]==wm_delete {
             let _=X11.destroy(d,win)
@@ -146,7 +228,10 @@ fn embedded_window(mut session:bloodium.embed.Session,initial:bloodium.embed.Fra
         if kind==22u64 && event[5]==win {
             let w=(event[7]&0xffffffffu64).to_u32()
             let h=(event[7]>>32u64).to_u32()
-            if w>0u32 && h>0u32 && w<=16384u32 && h<=16384u32 {width=w;height=h;resize_needed=true}
+            if w>0u32 && h>0u32 && w<=16384u32 && h<=16384u32 {
+                width=w;height=h;resize_needed=true
+                embedded_present(d,win,gc,view,width,height)
+            }
         } else if kind==12u64 && event[4]==win {
             embedded_present(d,win,gc,view,width,height)
         } else if kind==2u64 && event[4]==win {
@@ -154,29 +239,45 @@ fn embedded_window(mut session:bloodium.embed.Session,initial:bloodium.embed.Fra
             let keysym=0u64
             let _=X11.lookup(mut event.items.slice_mut(0u64,24u64),mut buf.items.slice_mut(0u64,16u64),16i32,mut keysym,0u64)
             let modifiers=event[10]&0xffffffffu64
-            if keysym==0xff1bu64 && bloodium.embed.cancel_load(mut session) {
-                burst=0u32
-                let _=X11.title(d,win,c"HematoBrowser - BEF trusted local (reload cancelled)")
+            if keysym==0xff1bu64 {
+                if bloodium.embed.cancel_load(mut session) {
+                    burst=0u32
+                    let _=X11.title(d,win,c"HematoBrowser - BEF trusted local (reload cancelled)")
+                } else if bloodium.embed.cancel_dispatch(mut session) {
+                    // The accepted operation may have reached the renderer.
+                    // It has been retired: retain pixels only, never replay.
+                    view.accepting=false
+                    input.in_flight=.None;input.queued_scroll=.None;resize_needed=false;burst=0u32
+                    let _=X11.title(d,win,c"HematoBrowser - BEF trusted local (input cancelled; reload required)")
+                }
             } else if (modifiers&4u64)!=0u64 && (keysym==114u64 || keysym==82u64) && !bloodium.embed.has_pending_load(session) {
-                // Replacement reads only the exact original trusted stdin HTML.
-                let started=bloodium.embed.begin_load(mut session,html)
-                burst=0u32
-                let _=if started is .Started {
-                    X11.title(d,win,c"HematoBrowser - BEF trusted local (loading replacement)")
-                } else {X11.title(d,win,c"HematoBrowser - BEF trusted local (reload failed)")}
+                if bloodium.embed.has_pending_dispatch(session) {
+                    let _=X11.title(d,win,c"HematoBrowser - BEF trusted local (input pending; reload ignored)")
+                } else {
+                    // Replacement reads only the exact original trusted stdin HTML.
+                    input.queued_scroll=.None
+                    let started=bloodium.embed.begin_load(mut session,html)
+                    burst=0u32
+                    let _=if started is .Started {
+                        X11.title(d,win,c"HematoBrowser - BEF trusted local (loading replacement)")
+                    } else {X11.title(d,win,c"HematoBrowser - BEF trusted local (reload failed)")}
+                }
             }
             let _=X11.flush(d)
-        } else if kind==4u64 && event[4]==win && view.accepting && !resize_needed {
+        } else if kind==4u64 && event[4]==win && view.accepting {
             let x=event[8]&0xffffffffu64
             let y=event[8]>>32u64
             if x>=width.to_u64() || y>=height.to_u64() || x>=view.surface.width.to_u64() || y>=view.surface.height.to_u64() {continue}
             let button=event[10]>>32u64
             if button==1u64 {
-                embedded_dispatch(d,win,visual,gc,mut view,mut session,.Click{x:x.to_u16(),y:y.to_u16()})
+                // A click belongs to the displayed frame. A pending input or
+                // viewport/scroll intent can change hit testing; do not queue
+                // a positional click for a different token. Accepted order
+                // is one click at a time, with zero automatic replay.
+                if input.click_fence || bloodium.embed.has_pending_dispatch(session) || resize_needed || input.queued_scroll.is_some() {continue}
+                embedded_start_input(d,win,visual,gc,mut view,mut session,mut input,.Click{x:x.to_u16(),y:y.to_u16()})
             } else if button==4u64 || button==5u64 {
-                let next=wheel_target(view.scroll,view.max_scroll,button==4u64)
-                if next==view.scroll {continue}
-                embedded_dispatch(d,win,visual,gc,mut view,mut session,.Scroll{offset:next})
+                collect_embedded_wheel(mut input,view.scroll,view.max_scroll,button==4u64)
             } else {continue}
             embedded_present(d,win,gc,view,width,height)
         }

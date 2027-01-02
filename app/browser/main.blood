@@ -70,6 +70,7 @@ extern service X11 {
     fn pending(d: u64) -> i32 = "XPending"
     fn event(d: u64, @ptr mut event: [u64]) -> i32 = "XNextEvent"
     fn flush(d: u64) -> i32 = "XFlush"
+    fn sync(d: u64, discard: i32) -> i32 = "XSync"
     fn foreground(d: u64, gc: u64, rgb: u64) -> i32 = "XSetForeground"
     fn fill(d: u64, win: u64, gc: u64, x: i32, y: i32, w: u32, h: u32) -> i32 = "XFillRectangle"
     fn line(d: u64, win: u64, gc: u64, x1: i32, y1: i32, x2: i32, y2: i32) -> i32 = "XDrawLine"
