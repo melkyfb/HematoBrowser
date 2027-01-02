@@ -22,11 +22,12 @@ done
 export EMBED_DEMO="$bundle/bin/hemato-embed-demo" BIN="$bundle/bin/hemato-headless" RENDERER="$bundle/bin/hemato-renderer" SESSION_RENDERER="$bundle/bin/hemato-session-renderer" BROKER="$bundle/bin/hemato-broker" NETWORK="$bundle/bin/hemato-network" BROWSER="$bundle/bin/hemato-browser" INSPECTOR="$bundle/bin/hemato-extension-inspect" EXTENSION_LAB="$bundle/bin/hemato-extension-lab" REGISTRY_LAB="$bundle/bin/hemato-extension-registry-lab" PROFILE_LAB="$bundle/bin/hemato-extension-profile-lab" SANDBOX_PROBE="$bundle/bin/hemato-sandbox-probe"
 python3 -B vendor/bloodium/tests/reference_bundle_test.py
 UPDATER="$bundle/bin/hemato-updater" python3 -B tests/updater_integration.py
+UPDATER="$bundle/bin/hemato-updater" python3 -B tests/deb_update_integration.py
 for suite in integration ipc_integration sandbox_integration raster_integration object_fit_reference grid_percentage_reference session_integration link_integration viewport_integration scroll_patch_integration embed_integration embed_multi_integration embed_pending_integration embed_input_integration embed_interleaved_integration embed_fleet_integration embed_suspend_integration embed_snapshot_integration embed_budget_integration embed_guarded_integration network_integration public_web_integration extensions_integration extension_realm_integration extension_registry_integration extension_profile_integration; do
     python3 "vendor/bloodium/tests/$suite.py"
 done
 if [[ ${RELEASE_GUI_TESTS:-1} == 1 ]]; then
-    for suite in browser_integration navigation_integration session_gui_integration link_gui_integration link_policy_integration web_gui_integration viewport_gui_integration scroll_gui_integration address_gui_integration embedded_gui_integration bookmarks_gui_integration updates_gui_integration tab_history_gui_integration menu_gui_integration active_build_gui_integration; do
+    for suite in browser_integration navigation_integration session_gui_integration link_gui_integration link_policy_integration web_gui_integration viewport_gui_integration scroll_gui_integration address_gui_integration embedded_gui_integration bookmarks_gui_integration updates_gui_integration tab_history_gui_integration menu_gui_integration active_build_gui_integration deb_updates_gui_integration; do
         echo "=== $suite ==="
         REQUIRE_GUI_RESIZE=1 xvfb-run -a -s '-screen 0 1280x800x24' python3 -u "tests/$suite.py"
     done

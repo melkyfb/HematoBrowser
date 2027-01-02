@@ -21,6 +21,7 @@ cmp "$work/expected-release-changes" "$bundle/RELEASE_CHANGES"
 test "$(dpkg-deb -f "$deb" Architecture)" = amd64
 test "$(dpkg-deb -f "$deb" Version)" = "$(python3 "$root/scripts/installer-version.py" "$version" deb)"
 dpkg-deb -x "$deb" "$work/deb"
+"$work/deb/opt/hemato-browser/bin/hemato-updater" --inspect-deb "$deb" "$version" "$(cat "$bundle/SOURCE_COMMIT")"
 test "$(rpm --dbpath "$work/rpmdb" -qp --queryformat '%{ARCH}' "$rpm")" = x86_64
 test "$(rpm --dbpath "$work/rpmdb" -qp --queryformat '%{VERSION}-%{RELEASE}' "$rpm")" = "$(python3 "$root/scripts/installer-version.py" "$version" rpm-version)-$(python3 "$root/scripts/installer-version.py" "$version" rpm-release)"
 (cd "$work/rpm" && rpm2cpio "$rpm" | cpio -idm --quiet)
