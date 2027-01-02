@@ -138,12 +138,13 @@ try:
         raise AssertionError(calls())
     wait_color(0x1d3557)
     # Public shell has a dedicated non-overlapping status strip, unlike
-    # the legacy trusted fixture. Inspect only our own test window.
-    img=x.XGetImage(d,w,790,87,1,1,0xffffffff,2);assert img
+    # the legacy trusted fixture. Probe the outer margin beyond favorite
+    # controls; inspect only our own test window.
+    img=x.XGetImage(d,w,799,87,1,1,0xffffffff,2);assert img
     actual=x.XGetPixel(img,0,0);x.XDestroyImage(img)
     assert actual==0x131a24, f'expected dedicated status strip, got {actual:06x}'
     if resize(960,720):
-        img=x.XGetImage(d,w,900,87,1,1,0xffffffff,2);assert img
+        img=x.XGetImage(d,w,959,87,1,1,0xffffffff,2);assert img
         actual=x.XGetPixel(img,0,0);x.XDestroyImage(img)
         assert actual==0x131a24, f'chrome does not track larger window: {actual:06x}'
         assert resize(800,708), geometry()

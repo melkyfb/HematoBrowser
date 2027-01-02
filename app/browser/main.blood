@@ -245,7 +245,7 @@ fn tab_label(page:Page,capacity:u64)->str {
 
 /// Public chrome uses a separate status strip. The verified viewport remains
 /// 800x600 until the renderer protocol supports negotiated dimensions.
-fn public_chrome(d:u64,win:u64,gc:u64,width:u32,editor:AddressEditor,status:str,nav:Navigation,tabs:Vec<BrowserTab>,active:u64) needs {X11} {
+fn public_chrome(d:u64,win:u64,gc:u64,width:u32,editor:AddressEditor,status:str,nav:Navigation,tabs:Vec<BrowserTab>,active:u64,bookmarks:Bookmarks) needs {X11} {
     let logical=std.num.max(width,360u32)
     let address_end=logical-140u32
     rect(d,win,gc,0i32,0i32,width,PUBLIC_CHROME_HEIGHT,0x131a24u64)
@@ -289,11 +289,45 @@ fn public_chrome(d:u64,win:u64,gc:u64,width:u32,editor:AddressEditor,status:str,
     label(d,win,gc,22i32,96i32,"BLOODIUM",0xe6edf6u64)
     let notice=if status.len()>0u64 {status.clone()} else if current_page(nav) is .Web{..} {"Experimental HTTPS - scripts off"} else {"Local page - Ctrl+L to navigate"}
     let status_color=if status.starts_with("Loading") {0x65c4efu64} else if status.contains("failed") || status.contains("blocked") || status.contains("Invalid") {0xffa0a0u64} else {0x9daec0u64}
-    label(d,win,gc,106i32,96i32,notice,status_color)
+    let limit=if width>=260u32 {(width-248u32).to_u64()/6u64} else if width>106u32 {(width-106u32).to_u64()/6u64} else {0u64}
+    let notice=if limit<33u64 && notice=="Experimental HTTPS - scripts off" {"HTTPS lab; JS off"} else {notice}
+    let clipped=notice[0u64..notice.floor_char_boundary(std.num.min(notice.len(),limit))].clone()
+    label(d,win,gc,106i32,96i32,clipped,status_color)
+    if width>=260u32 {
+        let saved=bookmark_index(bookmarks,current_page(nav)).is_some()
+        rect(d,win,gc,(width-122u32).to_i32(),82i32,56u32,22u32,if saved {0xb38a40u64} else {0x202b38u64})
+        label(d,win,gc,(width-114u32).to_i32(),97i32,if saved {"Saved"} else {"Save"},if saved {0x0d1219u64} else {0xe6edf6u64})
+        rect(d,win,gc,(width-62u32).to_i32(),82i32,56u32,22u32,if bookmarks.opened {0x33495du64} else {0x202b38u64})
+        label(d,win,gc,(width-56u32).to_i32(),97i32,"List",0xe6edf6u64)
+    }
     rect(d,win,gc,0i32,107i32,width,1u32,0x354353u64)
 }
 
-fn redraw(d: u64, win: u64, gc: u64, surface:RasterSurface, interactive: bool, public:bool, width:u32,height:u32, nav: Navigation, editor: AddressEditor, status: str,tabs:Vec<BrowserTab>,active:u64) needs { X11 } {
+/// Overlay is browser-owned. It never sends input to the page while open.
+fn draw_bookmarks(d:u64,win:u64,gc:u64,width:u32,height:u32,b:Bookmarks) needs {X11} {
+    if !b.opened || width<24u32 || height<=108u32 {return}
+    let panel_w=std.num.min(width-16u32,560u32)
+    let panel_h=std.num.min(height-108u32,32u32+24u32*std.num.max(1u32,b.pages.len().to_u32()))
+    rect(d,win,gc,8i32,108i32,panel_w,panel_h,0x202b38u64)
+    let heading="Favorites - session only"
+    let cap=if panel_w>24u32 {(panel_w-24u32).to_u64()/6u64} else {0u64}
+    label(d,win,gc,20i32,125i32,heading[0u64..std.num.min(cap,heading.len())].clone(),0xe6edf6u64)
+    if b.pages.len()==0u64 {
+        let empty="Ctrl+D saves the current page"
+        label(d,win,gc,20i32,151i32,empty[0u64..std.num.min(cap,empty.len())].clone(),0x9daec0u64)
+    }
+    let rows=bookmark_rows(height)
+    let first=bookmark_first(b,rows)
+    for i in first..std.num.min(b.pages.len(),first+rows) {
+        let y=136u32+24u32*(i-first).to_u32()
+        if y>=height {break}
+        if i==b.selected {rect(d,win,gc,12i32,y.to_i32(),panel_w-8u32,24u32,0x33495du64)}
+        let text=address(b.pages[i])
+        label(d,win,gc,20i32,(y+16u32).to_i32(),text[0u64..text.floor_char_boundary(std.num.min(cap,text.len()))].clone(),0xe6edf6u64)
+    }
+}
+
+fn redraw(d: u64, win: u64, gc: u64, surface:RasterSurface, interactive: bool, public:bool, width:u32,height:u32, nav: Navigation, editor: AddressEditor, status: str,tabs:Vec<BrowserTab>,active:u64,bookmarks:Bookmarks) needs { X11 } {
     let top=if public {PUBLIC_CHROME_HEIGHT} else if interactive {CHROME_HEIGHT} else {0u32}
     if height>top {
         let visible_w=std.num.min(surface.width,width)
@@ -308,7 +342,7 @@ fn redraw(d: u64, win: u64, gc: u64, surface:RasterSurface, interactive: bool, p
         }
         let _=X11.copy_area(d,surface.backing,win,gc,0i32,0i32,visible_w,visible_h,0i32,top.to_i32())
     }
-    if public {public_chrome(d,win,gc,width,editor,status,nav,tabs,active)}
+    if public {public_chrome(d,win,gc,width,editor,status,nav,tabs,active,bookmarks);draw_bookmarks(d,win,gc,width,height,bookmarks)}
     else if interactive { chrome(d, win, gc, editor, status, nav) }
     let _ = X11.flush(d)
 }
@@ -413,6 +447,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
     let current_pixels=home_pixels.clone()
     let tabs:Vec<BrowserTab>=[snapshot_tab(nav,current_pixels.view_of(),scroll,max_scroll,surface.width.to_u16(),surface.height.to_u16())]
     let active=0u64
+    let bookmarks=empty_bookmarks()
     let pending:Option<PendingNavigation>=.None
     let burst=0u32
     let resize_needed=false
@@ -431,7 +466,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                         scroll=frame.scroll;max_scroll=frame.max_scroll
                     } else {close_live(mut live);status="Viewport allocation failed"}
                 } else {status="Reload to restore renderer"}
-                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active)
+                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks)
             }
         }
         // XPending services local input and expose events before polling a
@@ -476,7 +511,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                 }
             }
             editor=address_editor(address(current_page(nav)))
-            redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active)
+            redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks)
             continue
         }
         // Drain native input before painting another step. Several queued
@@ -490,7 +525,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
             } else if budget==0u64 {
                 scroll_steps=0u64
                 status="Reload to restore renderer"
-                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active)
+                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks)
             } else {
                 // Preserve the existing per-document message cap. As it
                 // approaches, skip intermediate animation rather than consume
@@ -510,7 +545,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                         status=""
                     } else {close_live(mut live);status="Viewport allocation failed";scroll_steps=0u64}
                 } else {status="Reload to restore renderer";scroll_steps=0u64}
-                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active)
+                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks)
                 continue
             }
         }
@@ -525,11 +560,11 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                 width=next_w
                 height=next_h
                 resize_needed=true
-                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active)
+                redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks)
             }
         }
         if kind == 12u64 {
-            redraw(d, win, gc, surface, interactive,public,width,height, nav, editor, status,tabs,active)
+            redraw(d, win, gc, surface, interactive,public,width,height, nav, editor, status,tabs,active,bookmarks)
         }
         if kind == 33u64 && event[4] == win && event[5] == wm_protocols && (event[6] & 0xffffffffu64) == 32u64 && event[7] == wm_delete {
             let _ = X11.destroy(d, win)
@@ -544,7 +579,22 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
         if kind == 4u64 && button == 1u64 {
             let x = event[8] & 0xffffffffu64
             let y = event[8] >> 32u64
-            if y < top.to_u64() {
+            if public && bookmarks.opened {
+                let panel_w=if width>=16u32 {std.num.min(width-16u32,560u32).to_u64()} else {0u64}
+                if x>=8u64 && x<8u64+panel_w && y>=136u64 && y<height.to_u64() {
+                    let rows=bookmark_rows(height)
+                    let row=(y-136u64)/24u64
+                    if row<rows {
+                        if bookmark_page(bookmarks,bookmark_first(bookmarks,rows)+row) is .Some(page) {action=.Some(Action.Navigate(page))}
+                    }
+                }
+                bookmarks.opened=false
+            } else if public && width>=260u32 && y>=82u64 && y<104u64 && x>=(width-122u32).to_u64() {
+                if x<(width-66u32).to_u64() {status=bookmark_toggle(mut bookmarks,current_page(nav))}
+                else if x>=(width-62u32).to_u64() && x<(width-6u32).to_u64() {
+                    bookmarks.opened=true;bookmarks.selected=0u64
+                }
+            } else if y < top.to_u64() {
                 if public && y>=CHROME_HEIGHT.to_u64() {
                     if y>=48u64 && y<72u64 && x>=8u64 {
                         let tw=tab_width(width)
@@ -593,6 +643,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
             }
         }
         if kind == 4u64 && session_mode && (button == 4u64 || button == 5u64) {
+            if public && bookmarks.opened {continue}
             let x = event[8] & 0xffffffffu64
             let y = event[8] >> 32u64
             if pending.is_none() && live.is_some() && x<width.to_u64() && y<height.to_u64() && x < surface.width.to_u64() && y >= top.to_u64() && y < top.to_u64() + surface.height.to_u64() {
@@ -607,7 +658,18 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
             let keysym = 0u64
             let n = X11.lookup(mut event.items.slice_mut(0u64, 24u64), mut buf.items.slice_mut(0u64, 16u64), 16i32, mut keysym, 0u64)
             let modifiers=event[10]&0xffffffffu64
-            if public && (modifiers&4u64)!=0u64 && (keysym==116u64 || keysym==84u64) {tab_action=.Some(TabAction.New)}
+            if public && (modifiers&5u64)==5u64 && (keysym==98u64 || keysym==66u64) {
+                bookmarks.opened=!bookmarks.opened;bookmarks.selected=0u64
+            } else if public && bookmarks.opened {
+                if keysym==0xff1bu64 {bookmarks.opened=false}
+                else if keysym==0xff52u64 || keysym==0xff54u64 {bookmark_step(mut bookmarks,keysym==0xff52u64)}
+                else if keysym==0xff0du64 {
+                    if bookmark_page(bookmarks,bookmarks.selected) is .Some(page) {action=.Some(Action.Navigate(page))}
+                    bookmarks.opened=false
+                }
+            } else if public && (modifiers&4u64)!=0u64 && (keysym==100u64 || keysym==68u64) {
+                status=bookmark_toggle(mut bookmarks,current_page(nav))
+            } else if public && (modifiers&4u64)!=0u64 && (keysym==116u64 || keysym==84u64) {tab_action=.Some(TabAction.New)}
             else if public && (modifiers&4u64)!=0u64 && (keysym==119u64 || keysym==87u64) {tab_action=.Some(TabAction.Close)}
             else if public && (modifiers&4u64)!=0u64 && (keysym==0xff09u64 || keysym==0xfe20u64) {
                 tab_action=.Some(if (modifiers&1u64)!=0u64 {TabAction.Prev} else {TabAction.Next})
@@ -736,7 +798,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
             }
             editor=address_editor(address(current_page(nav)))
         }
-        if kind == 2u64 || kind == 4u64 { redraw(d, win, gc, surface, interactive,public,width,height, nav, editor, status,tabs,active) }
+        if kind == 2u64 || kind == 4u64 { redraw(d, win, gc, surface, interactive,public,width,height, nav, editor, status,tabs,active,bookmarks) }
 
     }
     if move pending is .Some(old) {

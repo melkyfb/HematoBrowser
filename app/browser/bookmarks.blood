@@ -1,0 +1,89 @@
+/// Process-local bookmarks. Only committed navigation pages are passed by the UI.
+namespace app.browser
+
+const MAX_BOOKMARKS:u64=8u64
+
+struct Bookmarks {
+    pages:Vec<Page>
+    opened:bool
+    selected:u64
+}
+
+fn empty_bookmarks()->Bookmarks {
+    Bookmarks{pages:[],opened:false,selected:0u64}
+}
+
+fn bookmark_index(b:Bookmarks,page:Page)->Option<u64> {
+    for i in 0u64..b.pages.len() {
+        if b.pages[i]==page {return .Some(i)}
+    }
+    .None
+}
+
+fn bookmark_toggle(mut b:Bookmarks,page:Page)->str {
+    if bookmark_index(b,page) is .Some(idx) {
+        let kept:Vec<Page>=[]
+        for i in 0u64..b.pages.len() {if i!=idx {kept.push(b.pages[i].clone())}}
+        b.pages=kept
+        b.selected=0u64
+        return "Bookmark removed"
+    }
+    if b.pages.len()>=MAX_BOOKMARKS {return "Bookmark limit reached"}
+    if address(page).len()>2048u64 || resolve_web_address(address(page),true)!=.Some(page.clone()) {return "Bookmark blocked"}
+    b.pages.push(page.clone())
+    "Bookmark saved"
+}
+
+fn bookmark_step(mut b:Bookmarks,previous:bool) {
+    if b.pages.len()==0u64 {return}
+    b.selected=if previous {if b.selected==0u64 {b.pages.len()-1u64} else {b.selected-1u64}} else {(b.selected+1u64)%b.pages.len()}
+}
+
+fn bookmark_page(b:Bookmarks,index:u64)->Option<Page> {
+    if index>=b.pages.len() {return .None}
+    .Some(b.pages[index].clone())
+}
+
+test "bookmarks retain order, remove duplicates and reject invalid pages" {
+    let b=empty_bookmarks()
+    assert bookmark_toggle(mut b,Page.Home)=="Bookmark saved"
+    assert bookmark_toggle(mut b,Page.Demo)=="Bookmark saved"
+    assert bookmark_index(b,Page.Demo) is .Some(1u64)
+    assert bookmark_toggle(mut b,Page.Home)=="Bookmark removed"
+    assert bookmark_page(b,0u64) is .Some(Page.Demo)
+    assert bookmark_toggle(mut b,Page.Web{url:"http://example.com/"})=="Bookmark blocked"
+    assert b.pages.len()==1u64
+}
+
+test "bounded bookmark storage and selection" {
+    let b=empty_bookmarks()
+    for i in 0u64..MAX_BOOKMARKS {
+        assert bookmark_toggle(mut b,Page.Web{url:"https://example.com/$i"})=="Bookmark saved"
+    }
+    assert bookmark_toggle(mut b,Page.Home)=="Bookmark limit reached"
+    bookmark_step(mut b,true)
+    assert b.selected==MAX_BOOKMARKS-1u64
+    bookmark_step(mut b,false)
+    assert b.selected==0u64
+    assert bookmark_page(b,MAX_BOOKMARKS).is_none()
+}
+
+/// Number of fully visible rows and first index of the keyboard selection window.
+fn bookmark_rows(height:u32)->u64 {
+    if height<160u32 {0u64} else {std.num.min(MAX_BOOKMARKS,((height-136u32)/24u32).to_u64())}
+}
+
+fn bookmark_first(b:Bookmarks,rows:u64)->u64 {
+    if rows==0u64 || b.selected<rows {0u64} else {b.selected-rows+1u64}
+}
+
+test "short windows scroll their selected favorite into view" {
+    let b=empty_bookmarks()
+    let _=bookmark_toggle(mut b,Page.Home)
+    let _=bookmark_toggle(mut b,Page.Demo)
+    bookmark_step(mut b,false)
+    assert bookmark_rows(159u32)==0u64
+    assert bookmark_rows(160u32)==1u64
+    assert bookmark_first(b,1u64)==1u64
+    assert bookmark_first(b,2u64)==0u64
+}

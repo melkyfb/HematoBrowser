@@ -266,6 +266,14 @@ sandboxed renderer runs with scripts disabled. UTF-8 HTML is limited to 64 KiB; 
 
 Actual X11 chrome screenshot from the deterministic isolated GUI fixture (no live network). The highlighted selection and caret are browser-owned. Clipboard/paste, full Unicode input and mouse-drag selection are not implemented.
 
+## Native bookmarks
+
+In the experimental HTTPS window, Ctrl+D or the **Save** button toggles the currently displayed, committed page. **Saved** indicates membership in the favorites list. Ctrl+Shift+B or **List** opens up to eight process-local favorites shared by all tabs. Use Up/Down and Enter, or click a row, to open a favorite through the same validated navigation path; Escape or a click outside dismisses the list. Draft addresses and pending destinations are never saved. Favorites are not written to disk and are lost when the browser closes. No sync or persistent profile is implemented.
+
+![Actual native favorites overlay](docs/screenshots/native-bookmarks.png)
+
+Actual X11 chrome from a deterministic isolated integration fixture, not a live website or mockup.
+
 ## Native BEF host preview
 
 HematoBrowser is the first application consumer of the pinned, independent [Bloodium Embedded Framework](https://github.com/melkyfb/Bloodium/blob/da5087000bc144149e9aa559876e86af07185a4a/docs/EMBEDDED_FRAMEWORK.md). Open the trusted local fixture in an embedded X11 window, without the address bar or browser navigation:
