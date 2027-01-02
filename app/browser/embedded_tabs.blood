@@ -3,8 +3,10 @@
 namespace app.browser
 
 const FLEET_TAB_BAR:u32=32u32
-const FLEET_SLEEP_LEFT:u64=280u64
-const FLEET_SLEEP_RIGHT:u64=408u64
+const FLEET_TAB_CAPACITY:u64=4u64
+const FLEET_TAB_MAX_WIDTH:u64=136u64
+const FLEET_SLEEP_WIDTH:u64=128u64
+const FLEET_NEW_WIDTH:u64=40u64
 
 @derive(Copy)
 struct FleetTab {
@@ -39,6 +41,38 @@ fn fleet_tab_close(d:u64,mut fleet:bloodium.embed.Fleet,mut tab:FleetTab) needs 
     tab=empty_fleet_tab()
 }
 
+/// Slots are stable until explicitly closed. Never recycle a live identity.
+fn fleet_tab_vacancy(tabs:[FleetTab])->Option<u64> {
+    for i in 0u64..tabs.len {if tabs[i].id.is_none() {return .Some(i)}}
+    .None
+}
+
+fn fleet_tab_cycle(tabs:[FleetTab],active:u64,reverse:bool)->Option<u64> {
+    let count=tabs.len
+    for delta in 1u64..count {
+        let target=if reverse {(active+count-delta)%count} else {(active+delta)%count}
+        if tabs[target].id.is_some() {return .Some(target)}
+    }
+    .None
+}
+
+fn fleet_tab_visible_count(tabs:[FleetTab])->u64 {
+    let count=2u64
+    for i in 0u64..tabs.len {if tabs[i].id.is_some() && i+1u64>count {count=i+1u64}}
+    count
+}
+
+fn fleet_tab_geometry(tabs:[FleetTab],width:u32)->(u64,u64,u64) {
+    let count=fleet_tab_visible_count(tabs)
+    let available=if width.to_u64()>184u64 {width.to_u64()-184u64} else {0u64}
+    // Preserve the original two-slot header layout. Extra slots compact
+    // within practical widths; keyboard selection remains independent of
+    // clipping when a very narrow native window cannot fit the controls.
+    let tw=if count==2u64 {FLEET_TAB_MAX_WIDTH} else {std.num.clamp(available/count,84u64,FLEET_TAB_MAX_WIDTH)}
+    let sleep_left=count*tw+8u64
+    (tw,sleep_left,sleep_left+FLEET_SLEEP_WIDTH+8u64)
+}
+
 /// Only explicitly chosen idle background views can park. The cached surface
 /// is presentation-only as soon as the engine retires its worker.
 fn fleet_tab_can_sleep(tab:FleetTab)->bool {
@@ -46,7 +80,7 @@ fn fleet_tab_can_sleep(tab:FleetTab)->bool {
 }
 
 fn fleet_tab_sleep_other(mut fleet:bloodium.embed.Fleet,mut tabs:[FleetTab],active:u64) needs {std.sys.Process} {
-    let other=1u64-active
+    let .Some(other)=fleet_tab_cycle(tabs,active,false) else {return}
     if !fleet_tab_can_sleep(tabs[other]) {return}
     let .Some(id)=tabs[other].id else {return}
     let .Some(token)=tabs[other].token else {return}
@@ -73,6 +107,36 @@ fn fleet_tab_resume(mut fleet:bloodium.embed.Fleet,mut tab:FleetTab,html:str) ne
     tab.fence=true
     if saved.token.view!=id || bloodium.embed.fleet_suspended_view(fleet,id)!=.Some(saved) {return}
     tab.loading=bloodium.embed.fleet_begin_resume(mut fleet,id,html) is .Started
+}
+
+/// Selecting an empty stable slot creates a fresh ViewIdentity; selecting
+/// a sleeping slot restores that exact identity, not another tab.
+fn fleet_tab_choose(mut fleet:bloodium.embed.Fleet,mut tabs:[FleetTab],mut active:u64,index:u64,renderer:str,html:str) needs {std.sys.Process,std.sys.Clock} {
+    if index>=tabs.len {return}
+    if tabs[index].id.is_none() {
+        let tab=fleet_tab_open(mut fleet,renderer,html)
+        if tab.id.is_none() {return}
+        tabs[index]=tab
+    }
+    active=index
+    tabs[active].fence=true
+    fleet_tab_resume(mut fleet,mut tabs[active],html)
+}
+
+fn fleet_tab_new(mut fleet:bloodium.embed.Fleet,mut tabs:[FleetTab],mut active:u64,renderer:str,html:str) needs {std.sys.Process,std.sys.Clock} {
+    let .Some(index)=fleet_tab_vacancy(tabs) else {return}
+    fleet_tab_choose(mut fleet,mut tabs,mut active,index,renderer,html)
+}
+
+fn fleet_tab_close_at(d:u64,mut fleet:bloodium.embed.Fleet,mut tabs:[FleetTab],mut active:u64,index:u64,html:str)->bool needs {X11,std.sys.Process,std.sys.Clock} {
+    if index>=tabs.len || tabs[index].id.is_none() {return true}
+    fleet_tab_close(d,mut fleet,mut tabs[index])
+    if index!=active {return true}
+    let .Some(next)=fleet_tab_cycle(tabs,active,false) else {return false}
+    active=next
+    tabs[active].fence=true
+    fleet_tab_resume(mut fleet,mut tabs[active],html)
+    true
 }
 
 fn fleet_tab_accept(d:u64,visual:u64,gc:u64,mut tab:FleetTab,move outcome:bloodium.embed.Outcome) needs {X11} {
@@ -109,22 +173,40 @@ fn fleet_tab_accept(d:u64,visual:u64,gc:u64,mut tab:FleetTab,move outcome:bloodi
 /// pixmap but may never choose the active tab or paint into the window.
 fn fleet_tabs_present(d:u64,win:u64,gc:u64,tabs:[FleetTab],active:u64,width:u32,height:u32) needs {X11} {
     rect(d,win,gc,0i32,0i32,width,std.num.min(height,FLEET_TAB_BAR),0x121923u64)
-    for i in 0u64..2u64 {
-        let left=(i*136u64).to_u32()
+    let count=fleet_tab_visible_count(tabs)
+    let (tw,sleep_left,new_left)=fleet_tab_geometry(tabs,width)
+    for i in 0u64..count {
+        let left=(i*tw).to_u32()
         if left>=width {continue}
         let color=if tabs[i].saved.is_some() {
             if tabs[i].loading {0x51462bu64} else {0x35304au64}
         } else if i==active {0x31465au64} else {0x202c39u64}
-        rect(d,win,gc,left.to_i32(),0i32,std.num.min(134u32,width-left),std.num.min(height,FLEET_TAB_BAR),color)
-        let title=if tabs[i].id.is_none() {"New tab +"} else if tabs[i].saved.is_some() {if tabs[i].loading {"Restoring..."} else {"Sleeping - open"}} else if tabs[i].loading {"Local - loading"} else if tabs[i].input {"Local - busy"} else if !tabs[i].accepting {"Local - retry"} else if tabs[i].blocked {"Link blocked"} else {"Local preview"}
+        rect(d,win,gc,left.to_i32(),0i32,std.num.min((tw-2u64).to_u32(),width-left),std.num.min(height,FLEET_TAB_BAR),color)
+        let compact=tw<112u64
+        let status=if tabs[i].id.is_none() {if compact {"New +"} else {"New tab +"}} else if tabs[i].saved.is_some() {
+            if tabs[i].loading {if compact {"Restore"} else {"Restoring"}} else {if compact {"Sleep"} else {"Sleeping"}}
+        } else if tabs[i].loading {"Loading"} else if tabs[i].input {"Busy"} else if !tabs[i].accepting {"Retry"} else if tabs[i].blocked {"Blocked"} else {if compact {"Local"} else {"Local preview"}}
+        let title="${i+1u64} $status"
         label(d,win,gc,left.to_i32()+8i32,20i32,title,0xe5edf5u64)
+        if tabs[i].id.is_some() && left.to_u64()+tw-18u64<width.to_u64() {
+            label(d,win,gc,(left.to_u64()+tw-16u64).to_i32(),20i32,"x",0xbac7d5u64)
+        }
     }
-    if width.to_u64()>FLEET_SLEEP_LEFT {
-        let enabled=fleet_tab_can_sleep(tabs[1u64-active])
+    if width.to_u64()>sleep_left {
+        let target=fleet_tab_cycle(tabs,active,false)
+        let enabled=if target is .Some(i) {fleet_tab_can_sleep(tabs[i])} else {false}
         let color=if enabled {0x294c56u64} else {0x202c39u64}
         let ink=if enabled {0xe5edf5u64} else {0x8493a0u64}
-        rect(d,win,gc,FLEET_SLEEP_LEFT.to_i32(),0i32,std.num.min((FLEET_SLEEP_RIGHT-FLEET_SLEEP_LEFT).to_u32(),width-FLEET_SLEEP_LEFT.to_u32()),std.num.min(height,FLEET_TAB_BAR),color)
-        label(d,win,gc,FLEET_SLEEP_LEFT.to_i32()+8i32,20i32,"Sleep other",ink)
+        let title=if target is .Some(i) {"Sleep tab ${i+1u64}"} else {"Sleep other"}
+        rect(d,win,gc,sleep_left.to_i32(),0i32,std.num.min(FLEET_SLEEP_WIDTH.to_u32(),width-sleep_left.to_u32()),std.num.min(height,FLEET_TAB_BAR),color)
+        label(d,win,gc,sleep_left.to_i32()+8i32,20i32,title,ink)
+    }
+    if width.to_u64()>new_left {
+        let enabled=fleet_tab_vacancy(tabs).is_some()
+        let color=if enabled {0x294c56u64} else {0x202c39u64}
+        let ink=if enabled {0xe5edf5u64} else {0x8493a0u64}
+        rect(d,win,gc,new_left.to_i32(),0i32,std.num.min(FLEET_NEW_WIDTH.to_u32(),width-new_left.to_u32()),std.num.min(height,FLEET_TAB_BAR),color)
+        label(d,win,gc,new_left.to_i32()+16i32,20i32,"+",ink)
     }
     if height<=FLEET_TAB_BAR {let _=X11.flush(d);return}
     let area=height-FLEET_TAB_BAR
@@ -183,6 +265,25 @@ test "sleep eligibility requires an idle validated surface and token" {
     assert !fleet_tab_can_sleep(tab)
 }
 
+test "dynamic slots preserve holes and cycle only live identities" {
+    let tabs=[empty_fleet_tab(),empty_fleet_tab(),empty_fleet_tab(),empty_fleet_tab()]
+    tabs[0].id=.Some(bloodium.embed.ViewIdentity{namespace_id:1u32,serial:1u32})
+    tabs[2].id=.Some(bloodium.embed.ViewIdentity{namespace_id:1u32,serial:3u32})
+    tabs[3].id=.Some(bloodium.embed.ViewIdentity{namespace_id:1u32,serial:4u32})
+    assert fleet_tab_vacancy(tabs)==.Some(1u64)
+    assert fleet_tab_visible_count(tabs)==4u64
+    assert fleet_tab_cycle(tabs,0u64,false)==.Some(2u64)
+    assert fleet_tab_cycle(tabs,0u64,true)==.Some(3u64)
+    assert fleet_tab_cycle(tabs,3u64,false)==.Some(0u64)
+    tabs[3]=empty_fleet_tab()
+    assert fleet_tab_visible_count(tabs)==3u64
+    tabs[2]=empty_fleet_tab()
+    assert fleet_tab_visible_count(tabs)==2u64
+    assert fleet_tab_cycle(tabs,0u64,false).is_none()
+    let (tw,sleep_left,new_left)=fleet_tab_geometry(tabs,380u32)
+    assert (tw,sleep_left,new_left)==(136u64,280u64,416u64)
+}
+
 fn fleet_tabs_window(mut fleet:bloodium.embed.Fleet,renderer:str,html:str)->bool needs {X11,std.sys.Process,std.sys.Clock} {
     if !(std.os.host_arch_raw() is .Some(std.os.CpuArch.X86_64)) {return false}
     let d=X11.open(0u64)
@@ -207,7 +308,7 @@ fn fleet_tabs_window(mut fleet:bloodium.embed.Fleet,renderer:str,html:str)->bool
     if gc==0u64 {return false}
     defer {let _=X11.free_gc(d,gc)}
     let _=X11.graphics_exposures(d,gc,0i32)
-    let tabs=[fleet_tab_open(mut fleet,renderer,html),fleet_tab_open(mut fleet,renderer,html)]
+    let tabs=[fleet_tab_open(mut fleet,renderer,html),fleet_tab_open(mut fleet,renderer,html),empty_fleet_tab(),empty_fleet_tab()]
     let active=0u64
     let _=X11.map(d,win)
     fleet_tabs_present(d,win,gc,tabs,active,width,height)
@@ -264,11 +365,16 @@ fn fleet_tabs_window(mut fleet:bloodium.embed.Fleet,renderer:str,html:str)->bool
             let _=X11.lookup(mut event.items.slice_mut(0u64,24u64),mut buf.items.slice_mut(0u64,16u64),16i32,mut keysym,0u64)
             let modifiers=event[10]&0xffffffffu64
             if (modifiers&4u64)!=0u64 && (keysym==119u64 || keysym==87u64) {
-                fleet_tab_close(d,mut fleet,mut tabs[active])
-                active=1u64-active
-                if tabs[active].id.is_none() {let _=X11.destroy(d,win);break}
-                tabs[active].fence=true
-                fleet_tab_resume(mut fleet,mut tabs[active],html)
+                if !fleet_tab_close_at(d,mut fleet,mut tabs,mut active,active,html) {let _=X11.destroy(d,win);break}
+            } else if (modifiers&4u64)!=0u64 && (keysym==116u64 || keysym==84u64) {
+                fleet_tab_new(mut fleet,mut tabs,mut active,renderer,html)
+            } else if (modifiers&4u64)!=0u64 && (keysym==0xff09u64 || keysym==0xfe20u64) {
+                if fleet_tab_cycle(tabs,active,(modifiers&1u64)!=0u64 || keysym==0xfe20u64) is .Some(next) {
+                    fleet_tab_choose(mut fleet,mut tabs,mut active,next,renderer,html)
+                }
+            } else if (modifiers&4u64)!=0u64 && keysym>=49u64 && keysym<=52u64 {
+                let index=keysym-49u64
+                if tabs[index].id.is_some() {fleet_tab_choose(mut fleet,mut tabs,mut active,index,renderer,html)}
             } else if (modifiers&5u64)==5u64 && (keysym==115u64 || keysym==83u64) {
                 fleet_tab_sleep_other(mut fleet,mut tabs,active)
             } else if (modifiers&4u64)!=0u64 && (keysym==114u64 || keysym==82u64) && !tabs[active].loading && !tabs[active].input {
@@ -294,13 +400,19 @@ fn fleet_tabs_window(mut fleet:bloodium.embed.Fleet,renderer:str,html:str)->bool
             let y=event[8]>>32u64
             let button=event[10]>>32u64
             if x<width.to_u64() && y<height.to_u64() {
-                if y<FLEET_TAB_BAR.to_u64() && button==1u64 && x<272u64 {
-                    active=x/136u64
-                    if tabs[active].id.is_none() {tabs[active]=fleet_tab_open(mut fleet,renderer,html)}
-                    tabs[active].fence=true
-                    fleet_tab_resume(mut fleet,mut tabs[active],html)
-                } else if y<FLEET_TAB_BAR.to_u64() && button==1u64 && x>=FLEET_SLEEP_LEFT && x<FLEET_SLEEP_RIGHT {
-                    fleet_tab_sleep_other(mut fleet,mut tabs,active)
+                if y<FLEET_TAB_BAR.to_u64() && button==1u64 {
+                    let (tw,sleep_left,new_left)=fleet_tab_geometry(tabs,width)
+                    let end=fleet_tab_visible_count(tabs)*tw
+                    if x<end {
+                        let index=x/tw
+                        if x%tw>=tw-20u64 && tabs[index].id.is_some() {
+                            if !fleet_tab_close_at(d,mut fleet,mut tabs,mut active,index,html) {let _=X11.destroy(d,win);break}
+                        } else {fleet_tab_choose(mut fleet,mut tabs,mut active,index,renderer,html)}
+                    } else if x>=sleep_left && x<sleep_left+FLEET_SLEEP_WIDTH {
+                        fleet_tab_sleep_other(mut fleet,mut tabs,active)
+                    } else if x>=new_left && x<new_left+FLEET_NEW_WIDTH {
+                        fleet_tab_new(mut fleet,mut tabs,mut active,renderer,html)
+                    }
                 } else if y>=FLEET_TAB_BAR.to_u64() && !tabs[active].fence && !tabs[active].loading && !tabs[active].input {
                     if tabs[active].surface is .Some(surface) {
                         let py=y-FLEET_TAB_BAR.to_u64()
@@ -317,13 +429,12 @@ fn fleet_tabs_window(mut fleet:bloodium.embed.Fleet,renderer:str,html:str)->bool
         }
         fleet_tabs_present(d,win,gc,tabs,active,width,height)
     }
-    fleet_tab_close(d,mut fleet,mut tabs[0])
-    fleet_tab_close(d,mut fleet,mut tabs[1])
+    for i in 0u64..FLEET_TAB_CAPACITY {fleet_tab_close(d,mut fleet,mut tabs[i])}
     true
 }
 
 fn run_embedded_tabs(renderer:str,html:str)->u8 needs {X11,std.sys.Process,std.sys.Clock} {
-    let .Some(fleet)=bloodium.embed.fleet_new(1u32,2u64) else {return 4u8}
+    let .Some(fleet)=bloodium.embed.fleet_new(1u32,FLEET_TAB_CAPACITY) else {return 4u8}
     let ok=fleet_tabs_window(mut fleet,renderer,html)
     bloodium.embed.fleet_close(move fleet)
     if ok {0u8} else {3u8}

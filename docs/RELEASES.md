@@ -225,3 +225,13 @@ same view identity with a fresh validated generation and restored viewport
 and scroll. Cached pixels are never interactive while sleeping/restoring;
 failed or cancelled restore can be retried. No automatic tab suspension,
 public-web permission change or Windows fleet UI.
+
+
+### Dynamic trusted-local BEF fleet navigation
+
+The Linux native fleet preview starts with two views and permits up to four
+allocated, independently owned slots. Ctrl+T/+ opens, Ctrl+Tab and Ctrl+1–4
+select, Ctrl+W or header x closes; reused slots receive fresh identities.
+The named Sleep tab N control targets the next inactive slot, refusing busy
+views and retaining suspended slots until explicitly closed. This remains
+a trusted-local static fixture preview, not general public-web browser tabs.

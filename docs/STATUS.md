@@ -785,3 +785,36 @@ to use explicit background sleep and selection-driven restoration as
 documented above; no automatic suspension or snapshot API adoption is
 introduced by this pin. The screenshot, authenticated updater, Windows
 preview and existing trusted-local restrictions remain unchanged.
+
+
+## Native four-slot fleet navigation
+
+The trusted-local X11 fleet preview now permits four allocated views, starting
+with the original two. Ctrl+T and the + button open the first vacant slot;
+clicking a visible empty header opens that exact slot. Ctrl+Tab and reverse
+cycle skip vacancies, Ctrl+1–4 select existing numbered views, Ctrl+W closes
+the selected view, and each header x closes its own occupied slot. Closing
+a selected view chooses the next occupied slot (wrapping) and restores it if
+asleep; closing an inactive one does not disturb the selected view. The
+highest occupied slot determines the shown header span (minimum two);
+extra headers compact when the window narrows, with keyboard controls
+independent of clipping.
+
+Each occupied slot retains independent ViewIdentity, token, surface, scroll,
+restore metadata and pending state; closed slots are cleared and a reopened
+slot receives a fresh engine identity. Render results route solely by
+returned identity, with hidden and stale transport completion never allowed
+to replace selected pixels. The visible sleep control now names the next
+occupied inactive slot; Ctrl+Shift+S performs the same operation, refusing
+busy or ineligible targets without silently sleeping another view. Sleeping
+views still count against the four-slot capacity and selecting them resumes
+the exact original snapshot. No automatic eviction or global process/memory
+limit is claimed beyond this bounded Fleet ownership.
+
+Actual X11 integration opens three and four real workers, refuses capacity
+overflow, exercises keyboard and mouse selection, fresh identity on reuse,
+independent scroll, next-target sleep/resume, narrow-window reflow and full
+cleanup. Named gated workers show the fourth peer remains responsive while
+the third is stalled; closing/reopening the third reaps its old worker and
+cannot expose old red pixels or misroute fresh input. The original single-view
+preview, public HTTPS, authenticated updater and Windows modes are unchanged.
