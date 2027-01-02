@@ -9,25 +9,106 @@ struct MainMenu {
 
 fn closed_menu()->MainMenu {MainMenu{panel:0u64,selected:0u64}}
 
-fn installed_version()->str needs {std.sys.Env} {
-    let tag=std.sys.Env.var("HEMATO_INSTALLED_VERSION")??""
-    if hemato.updates.version_rank(tag).is_some() {tag} else {""}
+struct BuildInfo {
+    version:str
+    source:str
+    engine:str
+    changes:Vec<str>
 }
 
-fn build_stamp(name:str)->str needs {std.sys.Env} {
-    let value=std.sys.Env.var(name)??""
-    if value.len()!=40u64 {return "Unavailable"}
-    for byte in std.bytes.of_str(value) {
-        if !((byte>=48u8 && byte<=57u8) || (byte>=97u8 && byte<=102u8)) {return "Unavailable"}
-    }
-    value
+fn valid_stamp(value:str)->str {
+    if hemato.updates.valid_hex(value,40u64) {value.clone()} else {"Unavailable"}
 }
 
-fn change_text(name:str,fallback:str)->str needs {std.sys.Env} {
-    let text=std.sys.Env.var(name)??""
+fn valid_change(text:str,fallback:str)->str {
     if text.len()==0u64 || text.len()>180u64 {return fallback.clone()}
     for byte in std.bytes.of_str(text) {if byte<32u8 || byte>126u8 {return fallback.clone()}}
+    text.clone()
+}
+
+// Explicit development/test launches can still supply bounded metadata.
+// Installed metadata takes precedence as a complete set, never mixing
+// the active version's files with stale launcher environment fields.
+fn environment_build()->BuildInfo needs {std.sys.Env} {
+    let tag=std.sys.Env.var("HEMATO_INSTALLED_VERSION")??""
+    BuildInfo{
+        version:if hemato.updates.version_rank(tag).is_some() {tag} else {""},
+        source:valid_stamp(std.sys.Env.var("HEMATO_SOURCE_COMMIT")??""),
+        engine:valid_stamp(std.sys.Env.var("HEMATO_SOURCE_BLOODIUM_COMMIT")??""),
+        changes:[valid_change(std.sys.Env.var("HEMATO_CHANGE_1")??"","Release changes unavailable"),
+                 valid_change(std.sys.Env.var("HEMATO_CHANGE_2")??"",""),
+                 valid_change(std.sys.Env.var("HEMATO_CHANGE_3")??"","")]
+    }
+}
+
+// Read only fixed release companions adjacent to the kernel-reported
+// executable. No argv, CWD, URL, renderer input or launcher path selects
+// the directory. Linux's actual executable path resolves executable symlinks.
+fn executable_bundle(path:str)->Option<str> {
+    let suffix="/bin/hemato-browser"
+    if !path.starts_with("/") || !path.ends_with(suffix) || path.len()<=suffix.len() || path.len()>4095u64 {return .None}
+    for byte in std.bytes.of_str(path) {if byte<32u8 || byte==127u8 {return .None}}
+    .Some(path[0u64..path.len()-suffix.len()].clone())
+}
+
+fn release_companion(path:str,limit:u64)->str needs {std.sys.Fs} {
+    let .Ok(raw)=try std.sys.Fs.read_regular_bounded_nofollow(path,limit) else {return ""}
+    let .Ok(text)=try raw.to_str() else {return ""}
     text
+}
+
+fn single_record(raw:str)->str {
+    if !raw.ends_with("\n") {return ""}
+    let value=raw[0u64..raw.len()-1u64].clone()
+    if value.contains("\n") {""} else {value}
+}
+
+fn release_changes(raw:str)->Vec<str> {
+    let rows=raw.lines()
+    if rows.len()>3u64 || !raw.ends_with("\n") {return ["Release changes unavailable","",""]}
+    let changes:Vec<str>=[]
+    for i in 0u64..3u64 {
+        changes.push(valid_change(rows.get_cloned(i)??"",if i==0u64 {"Release changes unavailable"} else {""}))
+    }
+    changes
+}
+
+fn bundle_build(root:str)->Option<BuildInfo> needs {std.sys.Fs} {
+    let tag=single_record(release_companion("$root/INSTALLER_VERSION",29u64))
+    if hemato.updates.version_rank(tag).is_none() {return .None}
+    // If a managed activation slot is named by version, mismatched stamps
+    // are not legitimate metadata for that selected executable.
+    let parts=root.split("/")
+    if parts.len()>=3u64 && parts[parts.len()-2u64]=="versions" && parts[parts.len()-1u64]!=tag {return .None}
+    .Some(BuildInfo{
+        version:tag,
+        source:valid_stamp(single_record(release_companion("$root/SOURCE_COMMIT",41u64))),
+        engine:valid_stamp(single_record(release_companion("$root/SOURCE_BLOODIUM_COMMIT",41u64))),
+        changes:release_changes(release_companion("$root/RELEASE_CHANGES",543u64))
+    })
+}
+
+fn unavailable_build()->BuildInfo {
+    BuildInfo{version:"",source:"Unavailable",engine:"Unavailable",changes:["Release changes unavailable","",""]}
+}
+
+fn active_build()->BuildInfo needs {X11,std.sys.Fs,std.sys.Env} {
+    let buf=Vec.filled(4096u64,0u8)
+    let n=X11.executable_path(c"/proc/self/exe",mut buf.items.slice_mut(0u64,4096u64),4096u64)
+    if n>0i64 && n<4096i64 {
+        let .Ok(path)=try std.text.from_utf8_slice(buf.view_of()[0u64..n.to_u64()]) else {return environment_build()}
+        if executable_bundle(path) is .Some(root) {
+            if bundle_build(root) is .Some(build) {return build}
+            // An installed slot or present but invalid stamp is not a
+            // development launch. Do not cosmetically replace it with
+            // caller-controlled environment metadata.
+            let parts=root.split("/")
+            let slot=parts.len()>=3u64 && parts[parts.len()-2u64]=="versions"
+            let stamped=(try std.sys.Fs.lstat("$root/INSTALLER_VERSION")).is_ok()
+            if slot || stamped {return unavailable_build()}
+        }
+    }
+    environment_build()
 }
 
 fn title_text(base:str,version:str)->str {
@@ -35,8 +116,8 @@ fn title_text(base:str,version:str)->str {
     "${base} | ${version}"
 }
 
-fn window_title(d:u64,win:u64,base:str) needs {X11,std.sys.Env} {
-    let title=title_text(base,installed_version())
+fn window_title(d:u64,win:u64,base:str,build:BuildInfo) needs {X11} {
+    let title=title_text(base,build.version)
     provide {std.mem.Arena} {
         let .Ok(c)=try std.ffi.CStr.from_str(title) else {return}
         let _=X11.title(d,win,c)
@@ -67,7 +148,7 @@ fn menu_text(d:u64,win:u64,gc:u64,x:u32,y:u32,width:u32,text:str,color:u64) need
     label(d,win,gc,x.to_i32(),y.to_i32(),text[0u64..text.floor_char_boundary(std.num.min(cap,text.len()))].clone(),color)
 }
 
-fn draw_main_menu(d:u64,win:u64,gc:u64,width:u32,height:u32,m:MainMenu) needs {X11,std.sys.Env} {
+fn draw_main_menu(d:u64,win:u64,gc:u64,width:u32,height:u32,m:MainMenu,build:BuildInfo) needs {X11} {
     if width>=360u32 {
         let x=(width-34u32).to_i32()
         rect(d,win,gc,x,48i32,28u32,24u32,if m.panel!=0u64 {0x33495du64} else {0x202b38u64})
@@ -90,13 +171,13 @@ fn draw_main_menu(d:u64,win:u64,gc:u64,width:u32,height:u32,m:MainMenu) needs {X
         }
         return
     }
-    let version=installed_version()
+    let version=build.version
     let lines:Vec<str>=if m.panel==2u64 {
         ["Downloads","Download management is not implemented in this preview.","Files are not saved by the public HTTPS laboratory.","Esc or click to close"]
     } else {
         ["About HematoBrowser",if version.len()>0u64 {"Installed version: ${version}"} else {"Development build - release version unavailable"},
-        "Source: ${build_stamp("HEMATO_SOURCE_COMMIT")}","Bloodium: ${build_stamp("HEMATO_SOURCE_BLOODIUM_COMMIT")}","Recent included commits:",
-        change_text("HEMATO_CHANGE_1","Release changes unavailable"),change_text("HEMATO_CHANGE_2",""),change_text("HEMATO_CHANGE_3",""),
+        "Source: ${build.source}","Bloodium: ${build.engine}","Recent included commits:",
+        build.changes[0u64].clone(),build.changes[1u64].clone(),build.changes[2u64].clone(),
         "Experimental preview; no credentials or private browsing.","Esc or click to close"]
     }
     for i in 0u64..lines.len() {
@@ -127,4 +208,25 @@ test "menu rows are bounded and favorites delegates to existing overlay" {
     assert m.panel==0u64
     assert !menu_choose(mut m,3u64)
     assert m.panel==3u64
+}
+
+
+test "active executable location is absolute and exact" {
+    assert executable_bundle("/opt/HematoBrowser/bin/hemato-browser")==.Some("/opt/HematoBrowser")
+    assert executable_bundle("/home/user/my version/versions/v0.1.0-alpha.23/bin/hemato-browser")==.Some("/home/user/my version/versions/v0.1.0-alpha.23")
+    assert executable_bundle("bin/hemato-browser").is_none()
+    assert executable_bundle("/opt/bin/hemato-browser (deleted)").is_none()
+    assert executable_bundle("/opt/bin/hemato-browser-other").is_none()
+    assert executable_bundle("/opt/\n/bin/hemato-browser").is_none()
+}
+
+test "release records and change summaries reject malformed or unbounded text" {
+    assert single_record("valid\n")=="valid"
+    assert single_record("missing newline")==""
+    assert single_record("two\nlines\n")==""
+    assert release_changes("one\ntwo\nthree\n")==["one","two","three"]
+    assert release_changes("one\ntwo\nthree\nfour\n")==["Release changes unavailable","",""]
+    assert release_changes("bad\tline\n")==["Release changes unavailable","",""]
+    assert valid_stamp("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")=="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    assert valid_stamp("not-a-commit")=="Unavailable"
 }
