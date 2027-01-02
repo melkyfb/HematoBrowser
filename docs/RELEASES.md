@@ -167,3 +167,6 @@ stable; out-of-range versions are rejected rather than wrapped.
 ## Independent engine provenance
 
 New distributions after the repository split record both `SOURCE_COMMIT` (HematoBrowser) and `SOURCE_BLOODIUM_COMMIT` (the exact gitlink revision). The CI checkout initializes the pinned submodule and validates its layout and package list before building. Prior tags and distributions are unchanged.
+
+
+The experimental Linux HTTPS GUI supports process-local favorites: Ctrl+D / Save toggles the committed page, Ctrl+Shift+B / List opens the eight-entry list, Up/Down and Enter or a click selects an entry, Escape dismisses. Favorites are not persisted or synced. The release GUI gate includes native bookmark regression coverage.
