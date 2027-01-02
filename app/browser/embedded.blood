@@ -81,8 +81,8 @@ fn embedded_start_input(d:u64,win:u64,visual:u64,gc:u64,mut view:EmbeddedDisplay
     if !view.accepting || bloodium.embed.has_pending_dispatch(session) {return}
     input.click_fence=true
     if bloodium.embed.has_pending_load(session) {
-        // The pinned engine rejects cooperative dispatch during a candidate
-        // load; retain its compatible synchronous old-document input path.
+        // Until the native host adopts interleaved scheduling, retain the
+        // compatible synchronous old-document input path during replacement.
         let outcome=bloodium.embed.dispatch(mut session,view.token,command)
         embedded_finish(d,win,visual,gc,mut view,session,move outcome)
         return
