@@ -842,6 +842,121 @@ while True:
         if p.poll() is None:p.terminate()
         p.wait(timeout=5)
 
+# A dynamic native fleet opens genuine workers beyond its two startup views.
+p,w=launch(RENDERER,mode="--embedded-local-tabs")
+try:
+    until(p,lambda:len(child_ids(p))==2 and pixel(w,250,200)==0x123456,"startup views absent")
+    initial=set(child_ids(p))
+    key(w,116,4)  # Ctrl+T
+    until(p,lambda:len(child_ids(p))==3 and pixel(w,276,4)==0x31465a and pixel(w,250,200)==0x123456,"Ctrl+T failed to create/select a third view")
+    third=(set(child_ids(p))-initial).pop()
+    time.sleep(.1);click(w,250,200,5)
+    until(p,lambda:pixel(w,250,260)==0x456789,"third view did not scroll")
+    key(w,49,4)  # Ctrl+1
+    until(p,lambda:pixel(w,4,4)==0x31465a and pixel(w,250,260)==0x123456,"Ctrl+1 did not select first")
+    key(w,0xff09,5)  # Ctrl+Shift+Tab wraps to last occupied
+    until(p,lambda:pixel(w,276,4)==0x31465a and pixel(w,250,260)==0x456789,"reverse tab cycle lost third view state")
+    click(w,566,15)  # visible +, following three tabs and sleep control
+    until(p,lambda:len(child_ids(p))==4 and pixel(w,412,4)==0x31465a and pixel(w,250,200)==0x123456,"plus failed to open fourth view")
+    fourth=(set(child_ids(p))-initial-{third}).pop()
+    key(w,116,4);time.sleep(.15)
+    assert len(child_ids(p))==4, "capacity refused too late"
+    key(w,50,4)
+    until(p,lambda:pixel(w,140,4)==0x31465a and pixel(w,250,260)==0x123456,"numeric selection failed")
+    click(w,398,15)  # close inactive third, not its selected peer
+    until(p,lambda:len(child_ids(p))==3 and third not in child_ids(p) and pixel(w,140,4)==0x31465a,"close inactive tab affected selection")
+    reap_assert(third)
+    assert pixel(w,250,260)==0x123456
+    key(w,116,4)
+    until(p,lambda:len(child_ids(p))==4 and pixel(w,276,4)==0x31465a and pixel(w,250,260)==0x123456,"vacant slot did not open fresh view")
+    fresh=(set(child_ids(p))-initial-{fourth}).pop()
+    assert fresh!=third
+    key(w,115,5)  # sleep exact next inactive (fourth)
+    until(p,lambda:len(child_ids(p))==3 and fourth not in child_ids(p) and pixel(w,412,4)==0x35304a,"sleep targeted wrong dynamic tab")
+    reap_assert(fourth)
+    key(w,0xff09,4)
+    until(p,lambda:len(child_ids(p))==4 and pixel(w,412,4)==0x31465a and pixel(w,250,260)==0x123456,"cycling did not resume sleeping fourth")
+    resumed=(set(child_ids(p))-initial-{fresh}).pop()
+    assert resumed!=fourth
+    resize(w,360,300);time.sleep(.15)
+    key(w,49,4)
+    until(p,lambda:pixel(w,250,150)==0x257733,"narrow-window numeric navigation/reflow failed")
+    key(w,119,4)
+    until(p,lambda:len(child_ids(p))==3,"close selected did not reap worker")
+    close(p,w)
+    for worker in initial|{third,fourth,fresh,resumed}:reap_assert(worker)
+    print("ok - native dynamic four-tab fleet: keyboard and plus, capacity, scoped close/reopen, targeted sleep/resume and narrow-window navigation")
+finally:
+    if p.poll() is None:p.terminate()
+    p.wait(timeout=5)
+
+# Dynamic slot reuse while an old transport is gated must not leak stale
+# input or completion into the fresh third view, or block the fourth peer.
+with tempfile.TemporaryDirectory(prefix="bef-dynamic-gui-") as tmp:
+    root=Path(tmp)
+    wrapper=root/"renderer"
+    wrapper.write_text("#!/usr/bin/python3\n"+f"""
+import os,sys,time,struct
+from pathlib import Path
+root=Path({str(root)!r})
+pid=os.getpid()
+H=struct.Struct('<4sBBBBIIHHI')
+def frame(seq,epoch,color):
+    sys.stdout.buffer.write(H.pack(b'BLS1',1,4,0,0,seq,epoch,0,600,800*600*4))
+    sys.stdout.buffer.write(bytes.fromhex(color+'ff')*(800*600))
+    sys.stdout.buffer.flush()
+while True:
+    data=sys.stdin.buffer.read(H.size)
+    if not data:sys.exit(0)
+    magic,v,kind,flags,reserved,seq,epoch,x,y,n=H.unpack(data)
+    sys.stdin.buffer.read(n)
+    if kind==1:frame(seq,epoch,'112233');continue
+    assert kind==2
+    (root/('click-'+str(x))).write_text(str(pid))
+    if x==10:
+        end=time.monotonic()+25
+        while not (root/'release-old').exists():
+            if time.monotonic()>end:sys.exit(1)
+            time.sleep(.01)
+    frame(seq,epoch,'ff0000' if x==10 else '445566' if x==20 else '778899')
+""")
+    wrapper.chmod(0o700)
+    p,w=launch(wrapper,mode="--embedded-local-tabs")
+    try:
+        until(p,lambda:len(child_ids(p))==2 and pixel(w,250,200)==0x112233,"dynamic gate startup absent")
+        initial=set(child_ids(p));key(w,116,4)
+        until(p,lambda:len(child_ids(p))==3 and pixel(w,276,4)==0x31465a and pixel(w,250,200)==0x112233,"gated third view absent")
+        third=(set(child_ids(p))-initial).pop()
+        time.sleep(.1);click(w,10,200)
+        until(p,lambda:(root/'click-10').exists(),"third view did not accept gated input")
+        assert int((root/'click-10').read_text())==third
+        key(w,116,4)
+        until(p,lambda:len(child_ids(p))==4 and pixel(w,412,4)==0x31465a and pixel(w,250,200)==0x112233,"fourth view did not open while third stalled")
+        fourth=(set(child_ids(p))-initial-{third}).pop()
+        time.sleep(.1);click(w,20,200)
+        until(p,lambda:(root/'click-20').exists() and pixel(w,250,200)==0x445566,"third stalled view blocked fourth")
+        assert int((root/'click-20').read_text())==fourth
+        click(w,398,15)
+        until(p,lambda:set(child_ids(p))==initial|{fourth} and pixel(w,412,4)==0x31465a,"closing hidden busy third altered fourth")
+        reap_assert(third);assert pixel(w,250,200)==0x445566
+        key(w,116,4)
+        until(p,lambda:len(child_ids(p))==4 and pixel(w,276,4)==0x31465a and pixel(w,250,200)==0x112233,"new third slot did not open")
+        fresh=(set(child_ids(p))-initial-{fourth}).pop();assert fresh!=third
+        (root/'release-old').touch()
+        time.sleep(.15)
+        assert pixel(w,250,200)==0x112233,"stale red completion reached reused slot"
+        click(w,30,200)
+        until(p,lambda:(root/'click-30').exists() and pixel(w,250,200)==0x778899,"fresh slot did not accept its own input")
+        assert int((root/'click-30').read_text())==fresh
+        key(w,0xff09,4)
+        until(p,lambda:pixel(w,412,4)==0x31465a and pixel(w,250,200)==0x445566,"peer surface lost after reuse")
+        close(p,w)
+        for worker in initial|{third,fourth,fresh}:reap_assert(worker)
+        print("ok - gated third-view close/reuse retires old transport; fourth peer responsive and fresh slot never receives stale pixels/input")
+    finally:
+        if p.poll() is None:p.terminate()
+        p.wait(timeout=5)
+
 if os.environ.get("BEF_SCREENSHOT"):
     # Reproducible capture of the actual native preview, not a mock or
     # another engine; no display other than this test window is read.
@@ -908,6 +1023,33 @@ if os.environ.get("BEF_SLEEP_SCREENSHOT"):
         def chunk(kind,data):
             return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data)&0xffffffff)
         Path(os.environ["BEF_SLEEP_SCREENSHOT"]).write_bytes(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",800,632,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(raw))+chunk(b"IEND",b""))
+        close(p,w)
+    finally:
+        if p.poll() is None:p.terminate()
+        p.wait(timeout=5)
+if os.environ.get("BEF_DYNAMIC_SCREENSHOT"):
+    fixture=(Path(__file__).resolve().parents[1]/"examples/embedded-local.html").read_bytes()
+    p,w=launch(RENDERER,fixture,mode="--embedded-local-tabs")
+    try:
+        until(p,lambda:pixel(w,2,34)==0x101827 and len(child_ids(p))==2,"native fleet example not painted")
+        key(w,116,4)
+        until(p,lambda:len(child_ids(p))==3 and pixel(w,276,4)==0x31465a and pixel(w,2,34)==0x101827,"third screenshot view absent")
+        key(w,116,4)
+        until(p,lambda:len(child_ids(p))==4 and pixel(w,412,4)==0x31465a and pixel(w,2,34)==0x101827,"fourth screenshot view absent")
+        time.sleep(.1);key(w,115,5)
+        until(p,lambda:len(child_ids(p))==3 and pixel(w,4,4)==0x35304a,"screenshot background view not sleeping")
+        img=x.XGetImage(d,w,0,0,800,632,0xffffffff,2)
+        assert img
+        raw=bytearray()
+        for yy in range(632):
+            raw.append(0)
+            for xx in range(800):
+                rgb=x.XGetPixel(img,xx,yy)
+                raw.extend(((rgb>>16)&255,(rgb>>8)&255,rgb&255))
+        x.XDestroyImage(img)
+        def chunk(kind,data):
+            return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data)&0xffffffff)
+        Path(os.environ["BEF_DYNAMIC_SCREENSHOT"]).write_bytes(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",800,632,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(raw))+chunk(b"IEND",b""))
         close(p,w)
     finally:
         if p.poll() is None:p.terminate()
