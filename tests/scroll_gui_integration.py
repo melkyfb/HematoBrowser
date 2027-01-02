@@ -8,6 +8,7 @@ image is being uploaded, even if the X server is slow.
 import ctypes as C
 import os
 import re
+import signal
 import struct
 import subprocess
 import tempfile
@@ -72,6 +73,17 @@ print(json.dumps({{"url":sys.argv[2],"html":{html!r},"status":200,"redirects":0}
             time.sleep(.05)
         assert len(fresh) == 1
         win = int(fresh.pop(), 16)
+        # XCreateSimpleWindow makes the window discoverable before XMapWindow.
+        # XGetImage requires a viewable window, so wait for the actual map.
+        deadline=time.monotonic()+5
+        while time.monotonic()<deadline:
+            info=subprocess.check_output(["xwininfo","-id",hex(win)],text=True)
+            if "Map State: IsViewable" in info:
+                break
+            if p.poll() is not None: raise AssertionError(p.stderr.read())
+            time.sleep(.02)
+        else:
+            raise AssertionError("browser window did not become viewable")
         x = C.CDLL("libX11.so.6")
         x.XOpenDisplay.restype = C.c_void_p
         d = x.XOpenDisplay(None)
@@ -83,6 +95,7 @@ print(json.dumps({{"url":sys.argv[2],"html":{html!r},"status":200,"redirects":0}
         x.XDestroyImage.argtypes = [C.c_void_p]
         x.XSendEvent.argtypes = [C.c_void_p,C.c_ulong,C.c_int,C.c_long,C.c_void_p]
         x.XFlush.argtypes = [C.c_void_p]
+        x.XSync.argtypes = [C.c_void_p,C.c_int]
         x.XKeysymToKeycode.argtypes = [C.c_void_p,C.c_ulong]
         x.XKeysymToKeycode.restype = C.c_uint
         x.XCloseDisplay.argtypes = [C.c_void_p]
@@ -134,12 +147,33 @@ print(json.dumps({{"url":sys.argv[2],"html":{html!r},"status":200,"redirects":0}
         arm.unlink()
         event(4,4,700,128,4)
         wait_color(initial)
-        # Two wheel notches sent in one X11 batch must reach 240px using
-        # no more than one three-step animation, rather than six uploads.
+        # Two wheel notches already queued must reach 240px in at most
+        # one three-step animation. A single XFlush on the test connection
+        # does NOT guarantee this: the server may deliver the first event
+        # and schedule the browser before handling the second request.
+        # Stop only this test-owned browser, confirm the stop, and round-trip
+        # XSync on the sender before resuming so both events are queued.
         trace.unlink()
         arm.touch()
-        event(4,4,700,128,5,flush=False)
-        event(4,4,700,128,5)
+        p.send_signal(signal.SIGSTOP)
+        try:
+            deadline=time.monotonic()+5
+            while time.monotonic()<deadline:
+                pid,status=os.waitpid(p.pid,os.WUNTRACED|os.WNOHANG)
+                if pid==p.pid:
+                    assert os.WIFSTOPPED(status), "browser exited before queued-event test"
+                    break
+                time.sleep(.005)
+            else:
+                raise AssertionError("browser did not stop before queued-event test")
+            event(4,4,700,128,5,flush=False)
+            event(4,4,700,128,5,flush=False)
+            x.XSync(d,False)
+            assert not trace.exists(), "browser painted while both wheel events were queued"
+        finally:
+            # Resume even if sending or synchronization fails; the outer
+            # cleanup can then terminate/reap the browser normally.
+            p.send_signal(signal.SIGCONT)
         wait_color(int(colors[6],16))
         arm.unlink()
         assert len(trace.read_text().splitlines()) <= 3, "queued scroll input was not coalesced"
