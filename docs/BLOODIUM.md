@@ -320,3 +320,21 @@ remains mandatory, no implicit navigation, href, file or network authority
 is introduced, and the selected source is committed only after accepting
 new validated pixels. Reload and manual park/restore select the committed
 source. No actual arbitrary URL or resource bundle host integration claim.
+
+
+### Native fleet target adoption
+
+The native Linux four-slot trusted-local host adopts budgeted transactional
+viewport admission for fresh views, explicit reloads, and registered Home/Demo
+replacement. For an existing accepted document the single-threaded host checks
+its exact current token, ready state, current disposition, and idle stages
+immediately before admission on the exclusively owned fleet. This is a
+synchronous host guard, not a new atomic BEF guarded-target API. A pending
+candidate whose target differs from the latest observed client geometry is
+cancelled and retried with the same host-selected source and worker ceiling.
+Only the validated final target becomes the new surface. Existing pixels
+remain clipped to the window while pending; uncovered area uses native
+background. Parked restoration still requires the exact saved viewport and
+clamped scroll; normal selected-view reflow follows restoration. Single-view
+interleaved reload retains its separate behavior. No arbitrary URLs, script
+authority, auto-retry after user cancellation, or display-latency guarantee.

@@ -1308,4 +1308,145 @@ if os.environ.get("BEF_DYNAMIC_SCREENSHOT"):
     finally:
         if p.poll() is None:p.terminate()
         p.wait(timeout=5)
+# Real responsive HTML: fresh view, registered follow and reload use the
+# current narrow client geometry, with a separate worker for each view.
+p,w=launch(RENDERER,mode="--embedded-local-tabs")
+try:
+    until(p,lambda:len(child_ids(p))==2 and pixel(w,250,200)==0x123456,"real target startup missing")
+    old=set(child_ids(p))
+    resize(w,360,292)
+    until(p,lambda:pixel(w,250,150)==0x257733,"real narrow target missing")
+    time.sleep(.1);key(w,116,4)
+    until(p,lambda:len(child_ids(p))==3 and pixel(w,250,150)==0x257733,"fresh tab did not use narrow viewport")
+    third=(set(child_ids(p))-old).pop()
+    time.sleep(.1);click(w,10,92)
+    until(p,lambda:"Local Demo suggested" in window_title(w),"narrow Demo intent missing")
+    time.sleep(.1);key(w,0xff0d,4)
+    until(p,lambda:len(child_ids(p))==3 and third not in child_ids(p) and pixel(w,250,150)==0x31566a,"narrow registered Demo not committed")
+    demo=(set(child_ids(p))-old).pop()
+    time.sleep(.1);click(w,10,52)
+    until(p,lambda:"Local Home suggested" in window_title(w),"narrow Home intent missing")
+    time.sleep(.1);key(w,0xff0d,4)
+    until(p,lambda:len(child_ids(p))==3 and demo not in child_ids(p) and pixel(w,250,150)==0x257733,"narrow Home target not committed")
+    home=(set(child_ids(p))-old).pop()
+    time.sleep(.1);key(w,114,4)
+    until(p,lambda:len(child_ids(p))==3 and home not in child_ids(p) and pixel(w,250,150)==0x257733,"narrow reload target not committed")
+    final=(set(child_ids(p))-old).pop()
+    close(p,w)
+    for worker in old|{third,demo,home,final}:reap_assert(worker)
+    print("ok - real responsive fleet target for new tab, registered Demo/Home and reload")
+finally:
+    if p.poll() is None:p.terminate()
+    p.wait(timeout=5)
+
+# Gate a responsive replacement's private resize. A default-size candidate
+# must never replace the old pixels while this final viewport is pending.
+with tempfile.TemporaryDirectory(prefix="bef-target-viewport-host-") as tmp:
+    root=Path(tmp)
+    wrapper=root/'renderer'
+    wrapper.write_text("#!/usr/bin/python3\n"+f"""
+import os,sys,time,struct
+from pathlib import Path
+root=Path({str(root)!r}); pid=os.getpid()
+H=struct.Struct('<4sBBBBIIHHI')
+w,h=800,600
+def frame(seq,epoch,color,resize=False):
+    prefix=struct.pack('<HH',w,h) if resize else b''
+    sys.stdout.buffer.write(H.pack(b'BLS3' if resize else b'BLS1',3 if resize else 1,4,0,0,seq,epoch,0,600,len(prefix)+w*h*4))
+    sys.stdout.buffer.write(prefix+bytes.fromhex(color+'ff')*(w*h))
+    sys.stdout.buffer.flush()
+while True:
+    data=sys.stdin.buffer.read(H.size)
+    if not data:sys.exit(0)
+    magic,v,kind,flags,reserved,seq,epoch,x,y,n=H.unpack(data)
+    sys.stdin.buffer.read(n)
+    if kind==1:frame(seq,epoch,'112233' if epoch==1 else 'ff0000')
+    elif kind==6:
+        w,h=x,y
+        if epoch>1:
+            (root/('resize-'+str(epoch))).write_text(f'{{pid}} {{w}} {{h}}')
+            end=time.monotonic()+20
+            while not (root/('release-'+str(epoch))).exists():
+                if time.monotonic()>end:sys.exit(1)
+                time.sleep(.01)
+        frame(seq,epoch,'257733' if epoch==1 else '778899',True)
+    else:raise AssertionError((kind,seq,epoch,x,y))
+""")
+    wrapper.chmod(0o700)
+    p,w=launch(wrapper,mode="--embedded-local-tabs")
+    try:
+        until(p,lambda:len(child_ids(p))==2 and pixel(w,250,200)==0x112233,"viewport test initial pixels missing")
+        old=set(child_ids(p))
+        resize(w,320,272)
+        until(p,lambda:pixel(w,250,200)==0x257733,"initial viewport did not resize")
+        time.sleep(.1);key(w,114,4)
+        until(p,lambda:(root/'resize-2').exists(),"replacement did not ask for final viewport")
+        pid,ww,hh=map(int,(root/'resize-2').read_text().split())
+        assert (ww,hh)==(320,240)
+        assert set(child_ids(p))==old|{pid}, "old worker released before final viewport was validated"
+        assert pixel(w,250,200)==0x257733, "unconfigured candidate pixels exposed"
+        resize(w,360,292)
+        until(p,lambda:(root/'resize-3').exists(),"newest viewport not applied to pending candidate")
+        nextpid,ww,hh=map(int,(root/'resize-3').read_text().split())
+        assert (ww,hh)==(360,260)
+        reap_assert(pid)
+        assert set(child_ids(p))==old|{nextpid}
+        assert pixel(w,250,200)==0x257733, "old pixels not retained across target change"
+        key(w,0xff1b)
+        until(p,lambda:set(child_ids(p))==old,"Escape did not cancel only replacement")
+        reap_assert(nextpid)
+        until(p,lambda:pixel(w,250,200)==0x257733,"cancel changed prior presentation")
+        time.sleep(.1);key(w,114,4)
+        until(p,lambda:(root/'resize-4').exists(),"replacement not retried at latest viewport")
+        finalpid,ww,hh=map(int,(root/'resize-4').read_text().split())
+        assert (ww,hh)==(360,260)
+        assert pixel(w,250,200)==0x257733
+        (root/'release-4').touch()
+        until(p,lambda:len(child_ids(p))==2 and finalpid in child_ids(p) and pixel(w,250,200)==0x778899,"final target not accepted")
+        close(p,w)
+        for child in old|{pid,nextpid,finalpid}:reap_assert(child)
+        print("ok - fleet replacement retains previous native pixels until latest target; resize retargets candidate, Escape cancels")
+    finally:
+        if p.poll() is None:p.terminate()
+        p.wait(timeout=5)
+
+if os.environ.get("BEF_TARGET_VIEWPORT_SCREENSHOT"):
+    # Distinct wide/narrow background gives visual evidence of the
+    # actual selected responsive layout, not a fabricated window.
+    fixture=b"""
+<style>
+html,body{margin:0;background:#112233;color:#f1f5f9;font-family:sans-serif}
+main{margin:18px;padding:24px;background:#31465a;border-radius:12px}
+h1{font-size:28px;color:#fff}
+p{font-size:16px;line-height:1.5}
+#marker{height:65px;background:#123456}
+@media(max-width:720px){#marker{background:#257733}}
+</style>
+<main><h1>Responsive local preview</h1><p>The selected tab starts at the native content viewport. Previous validated pixels remain while a replacement is prepared.</p><div id="marker">Narrow viewport media rule</div><p>Trusted local HTML, four-slot fleet, no remote navigation.</p></main>
+"""
+    p,w=launch(RENDERER,fixture,mode="--embedded-local-tabs")
+    try:
+        until(p,lambda:len(child_ids(p))==2 and pixel(w,4,4)==0x31465a,"capture startup missing")
+        resize(w,680,430);time.sleep(.1);key(w,116,4)
+        until(p,lambda:len(child_ids(p))==3 and pixel(w,276,4)==0x31465a,"capture fresh view missing")
+        # Green marker at known interior coordinates, after narrow layout.
+        until(p,lambda:any(pixel(w,300,y)==0x257733 for y in range(80,390,8)),"capture responsive rule missing")
+        time.sleep(.1)
+        img=x.XGetImage(d,w,0,0,680,430,0xffffffff,2)
+        assert img
+        raw=bytearray()
+        for yy in range(430):
+            raw.append(0)
+            for xx in range(680):
+                rgb=x.XGetPixel(img,xx,yy)
+                raw.extend(((rgb>>16)&255,(rgb>>8)&255,rgb&255))
+        x.XDestroyImage(img)
+        def chunk(kind,data):
+            return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data)&0xffffffff)
+        Path(os.environ["BEF_TARGET_VIEWPORT_SCREENSHOT"]).write_bytes(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",680,430,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(raw))+chunk(b"IEND",b""))
+        close(p,w)
+    finally:
+        if p.poll() is None:p.terminate()
+        p.wait(timeout=5)
+
 x.XCloseDisplay(d)

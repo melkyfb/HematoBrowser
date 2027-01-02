@@ -921,6 +921,23 @@ independent host integration opportunity.
 
 ## Transactional target viewport and virtual page task scheduler pin
 
-The current host pins standalone Bloodium main `9db142bd664e35cf56f5c731ecfba343362c7c96`, incorporating PRs #28 and #29. Optional ViewportTarget and begin-load-at-viewport APIs validate dimensions/scroll before spawning, privately resize then clamp scroll, and publish only the final validated candidate frame. Cancelling or malformed preconfiguration retires only the candidate. Existing resume reuses this mechanism; no separate host adoption of new targeted load starts is included. Native regression covers a 320x240 bundle, no intermediate legacy frame, clamped replacement, old input interleaving, cancellation, malformed replies, peer progress and reaping.
+The current host pins standalone Bloodium main `9db142bd664e35cf56f5c731ecfba343362c7c96`, incorporating PRs #28 and #29. Optional ViewportTarget and begin-load-at-viewport APIs validate dimensions/scroll before spawning, privately resize then clamp scroll, and publish only the final validated candidate frame. Cancelling or malformed preconfiguration retires only the candidate. Existing resume reuses this mechanism. The following native fleet adoption uses fresh/replacement targeted loads; the single-view interleaved path retains its separate behavior. Native regression covers a 320x240 bundle, no intermediate legacy frame, clamped replacement, old input interleaving, cancellation, malformed replies, peer progress and reaping.
 
 The separate trusted-local page VM uses bounded FIFO microtask checkpoints and cancellable one-shot timers with unique IDs/arguments and deadline/registration order on explicit virtual time. Native headless/session pump only already-due work after initial lifecycle or native clicks without accepted navigation; the default link decision precedes timers. Six fixture pixel samples match optional isolated Firefox. No wall-clock timer delivery, intervals, Promise reactions, animation frames, IPC ticks or full page event loop; worker/extension realms do not acquire page scheduling. The existing host typed local follow, worker budget, DEB readiness and public static HTTPS remain unchanged. Both new upstream suites are mandatory Linux release gates.
+
+
+## Native fleet transactional viewport
+
+New fleet tabs, idle reload, and explicitly registered Home/Demo replacement
+admit a bounded target matching the latest observed native content geometry.
+The host checks its exact token and quiescent current frame synchronously before
+budgeted target admission; the fleet is exclusively owned by the event loop.
+A geometry change while the candidate is pending causes cancellation and
+readmission of the same explicit source after queued configure events drain.
+Old pixels remain visible until the final validated width, height, and clamped
+scroll are accepted. Escape cancels only that attempt; parked restore still
+uses exact saved viewport and scroll. Actual X11 regression gates a candidate
+resize reply, verifies old pixel colors and child PIDs, retargets to newer
+geometry, cancels, then retries and accepts final pixels. A separate real
+renderer fixture verifies narrow new-tab, registered local follow, and reload.
+No claim of hard real-time window response or arbitrary web capability.
