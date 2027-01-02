@@ -822,7 +822,7 @@ preview, public HTTPS, authenticated updater and Windows modes are unchanged.
 
 ## Bloodium object geometry and explicit worker-budget pin
 
-HematoBrowser pins standalone Bloodium main
+The prior engine integration pinned standalone Bloodium main
 `1704c62ec0435d7f606c57d6c24b953a4946fa96`, containing PRs #18 and #19.
 For explicitly sized decoded image objects, the renderer implements the five
 basic object-fit modes and bounded one/two-axis keyword, length and percentage
@@ -849,3 +849,10 @@ load/resume APIs and logical view limit; configurable worker-budget admission
 requires host policy and UI denial handling and is not adopted in this pin.
 The actual four-tab screenshot, public static HTTPS restrictions,
 authenticated updater and Windows preview remain unchanged.
+
+
+## Bloodium concrete grid geometry and guarded document lifecycle pin
+
+The current host pins Bloodium main `be727e315b33d91e7c9aed71ab052a4bf1c53d27`, incorporating PRs #20 and #21. Bounded fixed and percentage columns compose with auto and fractional tracks; horizontal percentage gaps resolve against the full grid content width. Explicit geometry overflow is preserved without negative fractional allocation. The native grid fixture verifies 31 color samples, with an optional test-only Firefox reference. Complex intrinsic sizing, named areas, complex minmax and cyclic vertical percentage-gap behavior are not claimed.
+
+The optional BEF guarded replacement/resume APIs require an exact current or parked token and reject stale/cross-view or incompatible lifecycle requests before allocating an attempted generation or spawning a worker. Native guarded integration covers denial, peer continuity, cancellation and reaping. Both upstream fixtures are mandatory Linux release gates. Existing browser host mode, ordinary cooperative load/resume, four logical slots, menu/About and updater policy are unchanged; the host does not yet consume the guarded starts. No expanded network, remote code or credential authority.

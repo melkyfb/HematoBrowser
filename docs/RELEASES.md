@@ -245,3 +245,13 @@ worker-budget admission API. Native fixtures cover image geometry and
 non-destructive budget denial, cancellation and restoration. The host still
 uses its existing four logical slots and does not claim configurable worker
 admission, automatic eviction, full CSS conformance or production browsing.
+
+
+### Concrete grid geometry and guarded embedded lifecycle
+
+The pinned engine includes bounded fixed and percentage grid columns, mixed
+tracks and percentage gaps; the release gate checks 31 native pixel samples.
+Optional guarded BEF load/resume starts reject stale and cross-view tokens
+before worker admission; the native fixture validates both denial and cleanup.
+The host retains existing load/resume policy and does not yet adopt the optional
+guards. This is not full CSS Grid or production browsing compatibility.
