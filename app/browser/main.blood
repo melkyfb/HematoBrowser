@@ -315,7 +315,7 @@ fn draw_bookmarks(d:u64,win:u64,gc:u64,width:u32,height:u32,b:Bookmarks) needs {
     let panel_w=std.num.min(width-16u32,560u32)
     let panel_h=std.num.min(height-108u32,32u32+24u32*std.num.max(1u32,b.pages.len().to_u32()))
     rect(d,win,gc,8i32,108i32,panel_w,panel_h,0x202b38u64)
-    let heading="Favorites - session only"
+    let heading=if b.persistent {"Favorites - local profile"} else {"Favorites - session only"}
     let cap=if panel_w>24u32 {(panel_w-24u32).to_u64()/6u64} else {0u64}
     label(d,win,gc,20i32,125i32,heading[0u64..std.num.min(cap,heading.len())].clone(),0xe6edf6u64)
     if panel_w>=240u32 {
@@ -466,7 +466,7 @@ fn animation_budget(live:Option<bloodium.broker.LiveSession>)->u64 {
     if live is .Some(s) {bloodium.broker.session_messages_remaining(s).to_u64()} else {0u64}
 }
 
-fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool, session_mode: bool, mut live: Option<bloodium.broker.LiveSession>, initial_max: u16,responsive_ui:bool) -> bool needs { X11, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool, session_mode: bool, mut live: Option<bloodium.broker.LiveSession>, initial_max: u16,responsive_ui:bool,bookmark_profile:BookmarkProfileMode) -> bool needs { X11, ProfileIO, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Fs } {
     if !(std.os.host_arch_raw() is .Some(std.os.CpuArch.X86_64)) { return false }
     let d = X11.open(0u64)
     if d == 0u64 { return false }
@@ -513,6 +513,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
     let tabs:Vec<BrowserTab>=[snapshot_tab(nav,current_pixels.view_of(),scroll,max_scroll,surface.width.to_u16(),surface.height.to_u16())]
     let active=0u64
     let bookmarks=empty_bookmarks()
+    if public && use_bookmark_profile(bookmark_profile) {status=initial_bookmark_profile(mut bookmarks)}
     let history=closed_history()
     let menu=closed_menu()
     let pending:Option<PendingNavigation>=.None
@@ -699,7 +700,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                 redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history,menu,build)
                 status=check_release(build.version)
             } else if public && width>=260u32 && y>=82u64 && y<104u64 && x>=(width-122u32).to_u64() {
-                if x<(width-66u32).to_u64() {status=bookmark_toggle(mut bookmarks,current_page(nav))}
+                if x<(width-66u32).to_u64() {status=bookmark_save(mut bookmarks,current_page(nav))}
                 else if x>=(width-62u32).to_u64() && x<(width-6u32).to_u64() {
                     bookmarks.opened=true;bookmarks.selected=0u64
                 }
@@ -810,7 +811,7 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                 redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history,menu,build)
                 status=check_release(build.version)
             } else if public && (modifiers&4u64)!=0u64 && (keysym==100u64 || keysym==68u64) {
-                status=bookmark_toggle(mut bookmarks,current_page(nav))
+                status=bookmark_save(mut bookmarks,current_page(nav))
             } else if public && (modifiers&4u64)!=0u64 && (keysym==116u64 || keysym==84u64) {tab_action=.Some(TabAction.New)}
             else if public && (modifiers&4u64)!=0u64 && (keysym==119u64 || keysym==87u64) {tab_action=.Some(TabAction.Close)}
             else if public && (modifiers&4u64)!=0u64 && (keysym==0xff09u64 || keysym==0xfe20u64) {
@@ -966,7 +967,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys
         let html=try {data.to_str()?} catch {std.Malformed{..}=>return 2u8}
         return provide {X11} {if args[0]=="--embedded-local-tabs" {run_embedded_tabs(renderer,html,limit)} else {run_embedded(renderer,html)}}
     }
-    if args.len()==3u64 && (args[0]=="--experimental-web-ui" || args[0]=="--responsive-web-ui") {
+    if (args.len()==3u64 || (args.len()==4u64 && (args[3]=="--persistent-bookmarks" || args[3]=="--session-only-bookmarks"))) && (args[0]=="--experimental-web-ui" || args[0]=="--responsive-web-ui") {
         let renderer=args[1].clone()
         let network=args[2].clone()
         if !renderer.starts_with("/") || !network.starts_with("/") {return 1u8}
@@ -974,7 +975,8 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys
         let .Some(start)=bloodium.broker.start_session(renderer,1u32,page_html(Page.Home,demo),false) else {return 4u8}
         let bloodium.broker.SessionStart{session,frame}=move start
         let live:Option<bloodium.broker.LiveSession>=.Some(move session)
-        let ok=provide {X11} {show_pixels(frame.pixels,renderer,network,demo,false,true,mut live,frame.max_scroll,args[0]=="--responsive-web-ui")}
+        let profile:BookmarkProfileMode=if args.len()==4u64 {if args[3]=="--persistent-bookmarks" {.Persistent} else {.SessionOnly}} else if args[0]=="--responsive-web-ui" {.LegacyManaged} else {.SessionOnly}
+        let ok=provide {X11,ProfileIO} {show_pixels(frame.pixels,renderer,network,demo,false,true,mut live,frame.max_scroll,args[0]=="--responsive-web-ui",profile)}
         drop_live(move live)
         return if ok {0u8} else {3u8}
     }
@@ -993,25 +995,25 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys
             let .Some(start) = bloodium.broker.start_session(renderer, 1u32, page_html(Page.Home, demo), false) else { return 4u8 }
             let bloodium.broker.SessionStart { session, frame } = move start
             let live: Option<bloodium.broker.LiveSession> = .Some(move session)
-            let ok = provide { X11 } { show_pixels(frame.pixels, renderer, "", demo, run_js, true, mut live, frame.max_scroll,false) }
+            let ok = provide { X11, ProfileIO } { show_pixels(frame.pixels, renderer, "", demo, run_js, true, mut live, frame.max_scroll,false,.SessionOnly) }
             drop_live(move live)
             return if ok { 0u8 } else { 3u8 }
         }
         let .Some(pixels) = bloodium.broker.render_rgba(renderer, 1u32, 1u32, page_html(Page.Home, demo), false) else { return 4u8 }
         let live: Option<bloodium.broker.LiveSession> = .None
-        let ok = provide { X11 } { show_pixels(pixels, renderer, "", demo, run_js, false, mut live, 0u16,false) }
+        let ok = provide { X11, ProfileIO } { show_pixels(pixels, renderer, "", demo, run_js, false, mut live, 0u16,false,.SessionOnly) }
         drop_live(move live)
         return if ok { 0u8 } else { 3u8 }
     }
     if args.len() != 1u64 || args[0] != "--trusted-local-rgba" {
-        std.sys.Stdio.eprintln("usage: hemato-browser --responsive-web-ui or --experimental-web-ui /absolute/session-renderer /absolute/network OR --embedded-local-ui /absolute/session-renderer OR --embedded-local-tabs /absolute/session-renderer [worker-limit 1..8] < trusted-fixture.html OR --trusted-session-ui /absolute/session-renderer OR --trusted-local-ui /absolute/renderer [--script] < demo.html OR --trusted-local-rgba < pixels.rgba")
+        std.sys.Stdio.eprintln("usage: hemato-browser --responsive-web-ui or --experimental-web-ui /absolute/session-renderer /absolute/network [--persistent-bookmarks|--session-only-bookmarks] OR --embedded-local-ui /absolute/session-renderer OR --embedded-local-tabs /absolute/session-renderer [worker-limit 1..8] < trusted-fixture.html OR --trusted-session-ui /absolute/session-renderer OR --trusted-local-ui /absolute/renderer [--script] < demo.html OR --trusted-local-rgba < pixels.rgba")
         return 1u8
     }
     let size = bloodium.ipc.MAX_RASTER_BYTES
     let data = try { std.sys.Stdio.read_all_bytes(size)? } catch { std.sys.IoError { .. } => return 2u8 }
     if data.len() != size { return 2u8 }
     let live: Option<bloodium.broker.LiveSession> = .None
-    let ok = provide { X11 } { show_pixels(data.view_of(), "", "", "", false, false, mut live, 0u16,false) }
+    let ok = provide { X11, ProfileIO } { show_pixels(data.view_of(), "", "", "", false, false, mut live, 0u16,false,.SessionOnly) }
     drop_live(move live)
     if ok { 0u8 } else {
         std.sys.Stdio.eprintln("Could not open supported x86-64 X11/XWayland visual.")

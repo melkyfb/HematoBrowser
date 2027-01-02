@@ -7,7 +7,7 @@ rendered page. Clicking outside dismisses without forwarding that click.
 
 - **Downloads** explicitly reports that download management is not implemented.
   It does not create a file, open the network, or imply persisted downloads.
-- **Favorites** opens the existing bounded, session-only picker. Ctrl+D saves
+- **Favorites** opens the existing bounded picker using the configured [local profile mode](BOOKMARKS_PROFILE.md). Ctrl+D saves
   the currently displayed page; the existing keyboard and mouse picker
   controls remain available.
 - **About HematoBrowser** displays the locally installed version, source

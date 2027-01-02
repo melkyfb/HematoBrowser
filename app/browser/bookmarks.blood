@@ -1,16 +1,17 @@
-/// Process-local bookmarks. Only committed navigation pages are passed by the UI.
+/// Native favorites; direct laboratories may keep them process-local. Only committed navigation pages are passed by the UI.
 namespace app.browser
 
 const MAX_BOOKMARKS:u64=8u64
 
 struct Bookmarks {
     pages:Vec<Page>
+    persistent:bool
     opened:bool
     selected:u64
 }
 
 fn empty_bookmarks()->Bookmarks {
-    Bookmarks{pages:[],opened:false,selected:0u64}
+    Bookmarks{pages:[],persistent:false,opened:false,selected:0u64}
 }
 
 fn bookmark_index(b:Bookmarks,page:Page)->Option<u64> {

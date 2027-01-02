@@ -89,7 +89,7 @@ def capture(command, env, title_pattern=pattern):
         proc.terminate()
         proc.wait(timeout=5)
 
-with tempfile.TemporaryDirectory(prefix='hemato-active-build-') as tmp:
+with tempfile.TemporaryDirectory(prefix='hemato-active-build-',dir='/tmp') as tmp:
     root=Path(tmp)/'managed'
     root.mkdir(mode=0o700)
     versions=root/'versions'
@@ -117,7 +117,9 @@ with tempfile.TemporaryDirectory(prefix='hemato-active-build-') as tmp:
     launcher=root/'run-browser.sh'
     shutil.copy2(Path(__file__).parent/'fixtures/legacy-alpha22-launcher.sh',launcher)
     launcher.chmod(0o700)
+    home=Path(tmp)/'profile-home';home.mkdir(mode=0o700)
     env={k:v for k,v in os.environ.items() if not k.startswith('HEMATO_')}
+    env['HOME']=str(home)
     # Development path legacy environment remains a known-good render oracle.
     oracle=Path(tmp)/'reference-browser'
     shutil.copy2(browser,oracle)

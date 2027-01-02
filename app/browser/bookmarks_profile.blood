@@ -1,0 +1,342 @@
+// Native Linux x86-64 profile boundary. The renderer, URL worker, updater
+// and installed package never acquire these descriptors. No path is derived
+// from a page, and Save is the only persistent write trigger.
+namespace app.browser
+
+const BOOKMARK_MAGIC:str="HEMATO_BOOKMARKS_V1"
+const BOOKMARK_FILE_MAX:u64=16432u64
+const PROFILE_DIRECTORY_FLAGS:i32=0xb0000i32 // O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
+const PROFILE_READ_FLAGS:i32=0xa0800i32 // O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK
+const PROFILE_CREATE_FLAGS:i32=0xa08c1i32 // above + O_WRONLY | O_CREAT | O_EXCL
+const PROFILE_STAT_MASK:u32=0x30fu32 // type, mode, link count, uid, inode, size
+
+@target(os: "linux")
+extern service ProfileIO {
+    fn open_at(dir:i32,path:std.ffi.CStr,flags:i32,mode:u32)->i32 = "openat"
+    fn make_dir_at(dir:i32,path:std.ffi.CStr,mode:u32)->i32 = "mkdirat"
+    fn close_fd(fd:i32)->i32 = "close"
+    fn metadata(fd:i32,path:std.ffi.CStr,flags:i32,mask:u32,@ptr mut bytes:[u8])->i32 = "statx"
+    fn real_uid()->u32 = "getuid"
+    fn effective_uid()->u32 = "geteuid"
+    fn process_id()->i32 = "getpid"
+    fn errno_ptr()->u64 = "__errno_location"
+    fn copy_errno(mut value:i32,pointer:u64,count:u64)->u64 = "memcpy"
+    fn lock_fd(fd:i32,operation:i32)->i32 = "flock"
+    fn read_fd(fd:i32,@ptr mut bytes:[u8],length:u64)->i64 = "read"
+    fn write_fd(fd:i32,@ptr bytes:[u8],length:u64)->i64 = "write"
+    fn sync_fd(fd:i32)->i32 = "fsync"
+    fn chmod_fd(fd:i32,mode:u32)->i32 = "fchmod"
+    fn rename_at(from:i32,old:std.ffi.CStr,to:i32,next:std.ffi.CStr)->i32 = "renameat"
+    fn unlink_at(dir:i32,name:std.ffi.CStr,flags:i32)->i32 = "unlinkat"
+    fn random_bytes(@ptr mut bytes:[u8],length:u64,flags:u32)->i64 = "getrandom"
+}
+
+@derive(Copy,Eq)
+struct ProfileMetadata {
+    mode:u16
+    uid:u32
+    links:u32
+    size:u64
+    inode:u64
+    device:u64
+}
+
+fn profile_errno()->i32 needs {ProfileIO} {
+    let value=0i32
+    let pointer=ProfileIO.errno_ptr()
+    if pointer==0u64 {return -1i32}
+    let _=ProfileIO.copy_errno(mut value,pointer,4u64)
+    value
+}
+
+// statx has a fixed Linux UAPI layout, including padding. Read only the
+// documented offsets from an exactly 256-byte buffer on our x86-64 target.
+@derive(Copy)
+enum ProfileStat { Missing, Invalid, Found{meta:ProfileMetadata} }
+
+fn profile_stat(fd:i32,path:std.ffi.CStr,flags:i32)->ProfileStat needs {ProfileIO} {
+    let bytes=Vec.filled(256u64,0u8)
+    if ProfileIO.metadata(fd,path,flags,PROFILE_STAT_MASK,mut bytes.items.slice_mut(0u64,256u64))!=0i32 {
+        if profile_errno()==2i32 {return .Missing}
+        return .Invalid
+    }
+    if (std.bytes.load_u32_le(bytes.view_of(),0u64)&PROFILE_STAT_MASK)!=PROFILE_STAT_MASK {return .Invalid}
+    .Found{meta:ProfileMetadata{mode:std.bytes.load_u16_le(bytes.view_of(),28u64),uid:std.bytes.load_u32_le(bytes.view_of(),20u64),links:std.bytes.load_u32_le(bytes.view_of(),16u64),size:std.bytes.load_u64_le(bytes.view_of(),40u64),inode:std.bytes.load_u64_le(bytes.view_of(),32u64),device:std.bytes.load_u64_le(bytes.view_of(),136u64)}}
+}
+
+fn profile_metadata(fd:i32)->Option<ProfileMetadata> needs {ProfileIO} {
+    let .Found{meta}=profile_stat(fd,c"",0x1000i32) else {return .None}
+    .Some(meta)
+}
+
+fn safe_profile_ancestor(meta:ProfileMetadata,uid:u32)->bool {
+    // Other users cannot substitute components through writable ancestors.
+    // A root-owned sticky directory (e.g. /tmp) is allowed; its own child
+    // components are independently opened and checked without following links.
+    (meta.mode&0xf000u16)==0x4000u16 && (meta.uid==0u32 || meta.uid==uid) &&
+        ((meta.mode&0x12u16)==0u16 || (meta.uid==0u32 && (meta.mode&0x200u16)!=0u16))
+}
+
+fn checked_home_fd(home:str,uid:u32)->Option<i32> needs {ProfileIO} {
+    if uid==0u32 || home.len()<2u64 || home.len()>4096u64 || !home.starts_with("/") {return .None}
+    let parts=home[1u64..home.len()].clone().split("/")
+    if parts.len()==0u64 || parts.len()>64u64 {return .None}
+    let current=ProfileIO.open_at(-100i32,c"/",PROFILE_DIRECTORY_FLAGS,0u32)
+    if current<0i32 {return .None}
+    for part in parts {
+        if part.is_empty() || part=="." || part==".." || part.len()>255u64 || part.contains("\u{0000}") {
+            let _=ProfileIO.close_fd(current);return .None
+        }
+        let next=provide {std.mem.Arena} {
+            let .Ok(c)=try std.ffi.CStr.from_str(part) else {let _=ProfileIO.close_fd(current);return .None}
+            ProfileIO.open_at(current,c,PROFILE_DIRECTORY_FLAGS,0u32)
+        }
+        let _=ProfileIO.close_fd(current)
+        if next<0i32 {return .None}
+        current=next
+        let .Some(meta)=profile_metadata(current) else {let _=ProfileIO.close_fd(current);return .None}
+        if !safe_profile_ancestor(meta,uid) {let _=ProfileIO.close_fd(current);return .None}
+    }
+    let .Some(meta)=profile_metadata(current) else {let _=ProfileIO.close_fd(current);return .None}
+    if meta.uid!=uid || (meta.mode&0x12u16)!=0u16 {let _=ProfileIO.close_fd(current);return .None}
+    .Some(current)
+}
+
+@derive(Copy)
+enum ProfileOpen { Missing, Refused, Open{fd:i32} }
+
+fn profile_open(create:bool)->ProfileOpen needs {ProfileIO,std.sys.Env} {
+    let uid=ProfileIO.real_uid()
+    if uid==0u32 || uid!=ProfileIO.effective_uid() {return .Refused}
+    let .Some(home)=std.sys.Env.var("HOME") else {return .Refused}
+    let .Some(parent)=checked_home_fd(home,uid) else {return .Refused}
+    defer {let _=ProfileIO.close_fd(parent)}
+    let dir=ProfileIO.open_at(parent,c".hemato-browser-profile",PROFILE_DIRECTORY_FLAGS,0u32)
+    if dir<0i32 {
+        if profile_errno()!=2i32 {return .Refused}
+        if !create {return .Missing}
+        if ProfileIO.make_dir_at(parent,c".hemato-browser-profile",448u32)!=0i32 && profile_errno()!=17i32 {return .Refused}
+        dir=ProfileIO.open_at(parent,c".hemato-browser-profile",PROFILE_DIRECTORY_FLAGS,0u32)
+        if dir<0i32 {return .Refused}
+    }
+    let .Some(meta)=profile_metadata(dir) else {let _=ProfileIO.close_fd(dir);return .Refused}
+    if meta.uid!=uid || meta.mode!=0x41c0u16 {let _=ProfileIO.close_fd(dir);return .Refused}
+    // Ensure the parent's entry is durable before allowing a profile write.
+    if create && ProfileIO.sync_fd(parent)!=0i32 {let _=ProfileIO.close_fd(dir);return .Refused}
+    .Open{fd:dir}
+}
+
+// The existing canonical HTTPS validator excludes URL userinfo, controls,
+// arbitrary schemes and fragments. Durable favorites additionally refuse
+// query-bearing addresses rather than persisting possible query tokens.
+fn persistent_bookmark(page:Page)->bool {
+    let url=address(page)
+    url.len()<=2048u64 && !url.contains("?") && !url.contains("#") &&
+        resolve_web_address(url,true)==.Some(page.clone())
+}
+
+fn decode_bookmarks_profile(raw:str)->Option<Vec<Page>> {
+    if raw.len()>BOOKMARK_FILE_MAX || !raw.ends_with("\n") {return .None}
+    let lines=raw.split("\n")
+    if lines.len()<2u64 || lines.len()>MAX_BOOKMARKS+2u64 || lines[0u64]!=BOOKMARK_MAGIC || !lines[lines.len()-1u64].is_empty() {return .None}
+    let pages:Vec<Page>=[]
+    for i in 1u64..lines.len()-1u64 {
+        let url=lines[i].clone()
+        let .Some(page)=resolve_web_address(url,true) else {return .None}
+        if address(page)!=url || !persistent_bookmark(page) {return .None}
+        for previous in pages {if previous==page {return .None}}
+        pages.push(move page)
+    }
+    .Some(move pages)
+}
+
+fn encode_bookmarks_profile(pages:[Page])->str {
+    let out="$BOOKMARK_MAGIC\n"
+    for page in pages {out.push(address(page));out.push("\n")}
+    out
+}
+
+fn profile_file_valid(meta:ProfileMetadata,uid:u32)->bool {
+    meta.mode==0x8180u16 && meta.uid==uid && meta.links==1u32 && meta.size<=BOOKMARK_FILE_MAX
+}
+
+// Never open named special files even nonblocking. Compare the no-follow
+// directory observation to the subsequently opened descriptor; read bounded
+// bytes and re-check exact metadata. The private directory is the trust
+// boundary; cooperating browsers hold its advisory lock.
+fn read_profile_record(dir:i32,name:std.ffi.CStr,limit:u64,private_mode:bool)->Option<str> needs {ProfileIO} {
+    let uid=ProfileIO.real_uid()
+    let .Found{meta:named}=profile_stat(dir,name,0x900i32) else {return .None}
+    if (named.mode&0xf000u16)!=0x8000u16 || named.uid!=uid || named.links!=1u32 ||
+        named.size>limit || (private_mode && named.mode!=0x8180u16) || (!private_mode && (named.mode&0x12u16)!=0u16) {return .None}
+    let fd=ProfileIO.open_at(dir,name,PROFILE_READ_FLAGS,0u32)
+    if fd<0i32 {return .None}
+    defer {let _=ProfileIO.close_fd(fd)}
+    let .Some(meta)=profile_metadata(fd) else {return .None}
+    if meta!=named {return .None}
+    let data=std.bytes.Bytes.new()
+    let chunk=Vec.filled(4096u64,0u8)
+    loop {
+        let n=ProfileIO.read_fd(fd,mut chunk.items.slice_mut(0u64,4096u64),4096u64)
+        if n<0i64 || n>4096i64 {return .None}
+        if n==0i64 {break}
+        if data.len()+n.to_u64()>limit {return .None}
+        for i in 0u64..n.to_u64() {data.push_byte(chunk[i])}
+    }
+    let .Some(after)=profile_metadata(fd) else {return .None}
+    if after!=meta || data.len()!=meta.size {return .None}
+    let .Ok(raw)=try data.to_str() else {return .None}
+    .Some(raw)
+}
+
+// Caller holds the directory lock for the entire read or read/modify/write.
+fn read_bookmarks_profile(dir:i32)->Option<Vec<Page>> needs {ProfileIO} {
+    if profile_stat(dir,c"bookmarks-v1",0x900i32) is .Missing {return .Some([])}
+    let .Some(raw)=read_profile_record(dir,c"bookmarks-v1",BOOKMARK_FILE_MAX,true) else {return .None}
+    decode_bookmarks_profile(raw)
+}
+
+@derive(Copy,Eq)
+enum ProfileWrite { Failed, Saved, Unsynced }
+
+fn write_bookmarks_bytes(dir:i32,temp:std.ffi.CStr,bytes:[u8])->ProfileWrite needs {ProfileIO} {
+    let fd=ProfileIO.open_at(dir,temp,PROFILE_CREATE_FLAGS,384u32)
+    if fd<0i32 {return .Failed}
+    let published=false
+    let opened=true
+    defer {
+        if opened {let _=ProfileIO.close_fd(fd)}
+        if !published {let _=ProfileIO.unlink_at(dir,temp,0i32)}
+    }
+    if ProfileIO.chmod_fd(fd,384u32)!=0i32 {return .Failed}
+    let .Some(meta)=profile_metadata(fd) else {return .Failed}
+    if !profile_file_valid(meta,ProfileIO.real_uid()) || meta.size!=0u64 {return .Failed}
+    let offset=0u64
+    while offset<bytes.len {
+        let n=ProfileIO.write_fd(fd,bytes[offset..bytes.len],bytes.len-offset)
+        if n<=0i64 || n.to_u64()>bytes.len-offset {return .Failed}
+        offset+=n.to_u64()
+    }
+    let .Some(after)=profile_metadata(fd) else {return .Failed}
+    if !profile_file_valid(after,ProfileIO.real_uid()) || after.size!=bytes.len || after.inode!=meta.inode || after.device!=meta.device {return .Failed}
+    if ProfileIO.sync_fd(fd)!=0i32 {return .Failed}
+    opened=false
+    if ProfileIO.close_fd(fd)!=0i32 {return .Failed}
+    if ProfileIO.rename_at(dir,temp,dir,c"bookmarks-v1")!=0i32 {return .Failed}
+    published=true
+    if ProfileIO.sync_fd(dir)!=0i32 {.Unsynced} else {.Saved}
+}
+
+fn write_bookmarks_profile(dir:i32,pages:[Page])->ProfileWrite needs {ProfileIO} {
+    let raw=encode_bookmarks_profile(pages)
+    if raw.len()>BOOKMARK_FILE_MAX || decode_bookmarks_profile(raw).is_none() {return .Failed}
+    let nonce=Vec.filled(8u64,0u8)
+    if ProfileIO.random_bytes(mut nonce.items.slice_mut(0u64,8u64),8u64,1u32)!=8i64 {return .Failed}
+    let pid=ProfileIO.process_id()
+    let id=std.bytes.load_u64_le(nonce.view_of(),0u64)
+    let name=".bookmarks-v1.tmp-$pid-$id"
+    provide {std.mem.Arena} {
+        let .Ok(c)=try std.ffi.CStr.from_str(name) else {return .Failed}
+        write_bookmarks_bytes(dir,c,std.bytes.of_str(raw))
+    }
+}
+
+@derive(Copy,Eq)
+enum BookmarkProfileMode { SessionOnly, Persistent, LegacyManaged }
+
+// Managed BIN installations keep the original launcher when a new slot is
+// activated. A historical three-argument launcher may enable the profile
+// only for the actual stamped executable in a verified private managed root.
+// Environment alone is insufficient, and explicit session-only always wins.
+fn legacy_bookmarks_enabled()->bool needs {ProfileIO,X11,std.sys.Env,std.sys.Fs} {
+    if std.sys.Env.var("HEMATO_BOOKMARKS_SESSION_ONLY")==.Some("1") {return false}
+    let .Some(launcher)=portable_launcher() else {return false}
+    let bytes=Vec.filled(4096u64,0u8)
+    let n=X11.executable_path(c"/proc/self/exe",mut bytes.items.slice_mut(0u64,4096u64),4096u64)
+    if n<=0i64 || n>=4096i64 {return false}
+    let .Ok(path)=try std.text.from_utf8_slice(bytes.view_of()[0u64..n.to_u64()]) else {return false}
+    let .Some(bundle)=executable_bundle(path) else {return false}
+    let .Some(build)=bundle_build(bundle) else {return false}
+    let suffix="/versions/${build.version}"
+    let slot=if bundle.ends_with(suffix) {build.version.clone()} else {"base"}
+    let base=if slot=="base" {bundle.clone()} else {bundle[0u64..bundle.len()-suffix.len()].clone()}
+    if launcher!="$base/run-browser.sh" {return false}
+    let uid=ProfileIO.real_uid()
+    if uid==0u32 || uid!=ProfileIO.effective_uid() {return false}
+    let .Some(fd)=checked_home_fd(base,uid) else {return false}
+    defer {let _=ProfileIO.close_fd(fd)}
+    let .Some(meta)=profile_metadata(fd) else {return false}
+    if meta.uid!=uid || meta.mode!=0x41c0u16 {return false}
+    if read_profile_record(fd,c"PORTABLE_MANAGED",32u64,false)!=.Some("hemato-portable-v1\n") {return false}
+    // A selected non-base slot must match the actual durable current state.
+    // A never-updated base installation may not yet have a state file.
+    if profile_stat(fd,c".hemato-state",0x900i32) is .Missing {return slot=="base"}
+    let .Some(state)=read_profile_record(fd,c".hemato-state",128u64,false) else {return false}
+    let rows=state.split("\n")
+    if rows.len()!=4u64 || rows[0u64]!=slot || !rows[3u64].is_empty() {return false}
+    (rows[1u64]=="base" || hemato.updates.version_rank(rows[1u64]).is_some()) &&
+        hemato.updates.version_rank(rows[2u64]).is_some()
+}
+
+fn use_bookmark_profile(mode:BookmarkProfileMode)->bool needs {ProfileIO,X11,std.sys.Env,std.sys.Fs} {
+    if std.sys.Env.var("HEMATO_BOOKMARKS_SESSION_ONLY")==.Some("1") {return false}
+    if mode==.Persistent {return true}
+    mode==.LegacyManaged && legacy_bookmarks_enabled()
+}
+
+fn initial_bookmark_profile(mut b:Bookmarks)->str needs {ProfileIO,std.sys.Env} {
+    b.persistent=true
+    let state=profile_open(false)
+    if state is .Missing {return ""}
+    let .Open{fd}=state else {return "Favorites blocked: unsafe profile directory"}
+    defer {let _=ProfileIO.close_fd(fd)}
+    if ProfileIO.lock_fd(fd,5i32)!=0i32 {return "Favorites busy; retry Save"}
+    let .Some(pages)=read_bookmarks_profile(fd) else {return "Favorites blocked: invalid profile"}
+    b.pages=move pages
+    if b.pages.is_empty() {""} else {"Favorites restored from profile"}
+}
+
+fn same_bookmarks(left:[Page],right:[Page])->bool {
+    if left.len!=right.len {return false}
+    for i in 0u64..left.len {if left[i]!=right[i] {return false}}
+    true
+}
+
+fn bookmark_save(mut b:Bookmarks,page:Page)->str needs {ProfileIO,std.sys.Env} {
+    if !b.persistent {return bookmark_toggle(mut b,page)}
+    if !persistent_bookmark(page) {return "Favorites blocked: remove query or invalid URL"}
+    let .Open{fd}=profile_open(true) else {return "Favorites blocked: unsafe profile directory"}
+    defer {let _=ProfileIO.close_fd(fd)}
+    if ProfileIO.lock_fd(fd,6i32)!=0i32 {return "Favorites busy; retry Save"}
+    let .Some(pages)=read_bookmarks_profile(fd) else {return "Favorites blocked: invalid profile"}
+    if !same_bookmarks(b.pages.view_of(),pages.view_of()) {
+        b.pages=move pages;b.selected=0u64
+        return "Favorites changed in another window; retry Save"
+    }
+    // Do not expose an uncommitted change in the selected indicator.
+    let next=empty_bookmarks()
+    next.pages=move pages
+    let status=bookmark_toggle(mut next,page)
+    if status!="Bookmark saved" && status!="Bookmark removed" {return status}
+    let result=write_bookmarks_profile(fd,next.pages.view_of())
+    if result==.Failed {return "Favorites save failed; old profile unchanged"}
+    b.pages=move next.pages;b.selected=next.selected
+    if result==.Unsynced {return "Favorites changed; disk sync failed"}
+    if status=="Bookmark saved" {"Favorite saved to profile"} else {"Favorite removed from profile"}
+}
+
+test "persistent bookmark format is canonical bounded and private" {
+    let .Some(pages)=decode_bookmarks_profile("HEMATO_BOOKMARKS_V1\nabout:home\nhttps://example.com/path\n") else {assert false;return}
+    assert pages.len()==2u64
+    assert encode_bookmarks_profile(pages.view_of())=="HEMATO_BOOKMARKS_V1\nabout:home\nhttps://example.com/path\n"
+    let .Some(empty)=decode_bookmarks_profile("HEMATO_BOOKMARKS_V1\n") else {assert false;return}
+    assert empty.is_empty()
+    assert decode_bookmarks_profile("HEMATO_BOOKMARKS_V1\nabout:home").is_none()
+    assert decode_bookmarks_profile("HEMATO_BOOKMARKS_V1\n\n").is_none()
+    assert decode_bookmarks_profile("HEMATO_BOOKMARKS_V1\nabout:home\nabout:home\n").is_none()
+    assert decode_bookmarks_profile("HEMATO_BOOKMARKS_V1\nhttps://example.com/?token=x\n").is_none()
+    assert decode_bookmarks_profile("HEMATO_BOOKMARKS_V1\nhttps://example.com/#token\n").is_none()
+    assert decode_bookmarks_profile("HEMATO_BOOKMARKS_V1\nhttps://user:pass@example.com/\n").is_none()
+    assert decode_bookmarks_profile("HEMATO_BOOKMARKS_V1\nhttps://EXAMPLE.COM/\n").is_none()
+    assert decode_bookmarks_profile("HEMATO_BOOKMARKS_V1\nfile:///tmp/path\n").is_none()
+}

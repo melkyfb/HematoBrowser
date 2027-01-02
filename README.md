@@ -285,15 +285,17 @@ Actual X11 chrome screenshot from the deterministic isolated GUI fixture (no liv
 
 ## Native bookmarks
 
-In the experimental HTTPS window, Ctrl+D or the **Save** button toggles the currently displayed, committed page. **Saved** indicates membership in the favorites list. Ctrl+Shift+B or **List** opens up to eight process-local favorites shared by all tabs. Use Up/Down and Enter, or click a row, to open a favorite through the same validated navigation path; Escape or a click outside dismisses the list. Draft addresses and pending destinations are never saved. Favorites are not written to disk and are lost when the browser closes. No sync or persistent profile is implemented.
+In the experimental HTTPS window, Ctrl+D or the **Save** button toggles the currently displayed, committed page. **Saved** indicates membership in the favorites list. Ctrl+Shift+B or **List** opens up to eight favorites shared by all tabs. Use Up/Down and Enter, or click a row, to open a favorite through the same validated navigation path; Escape or a click outside dismisses the list. Draft addresses and pending destinations are never saved. The packaged Linux launcher saves explicit favorites in a private local profile, restored after restart; no persistent browsing history or sync is implemented. Direct laboratory launches are session-only unless opted in with `--persistent-bookmarks`. Use `run-browser.sh --session-only` (or `HEMATO_BOOKMARKS_SESSION_ONLY=1` for a legacy managed BIN launcher) to keep favorites in memory. Persistent saves refuse query-bearing addresses and unsafe or malformed profile state; saved URLs are plaintext local data. See [native Favorites profile](docs/BOOKMARKS_PROFILE.md) for exact limits, legacy launch support and safety behavior.
 
-The native [main menu and About panel](docs/NATIVE_MENU.md) opens from the tab strip or Ctrl+Shift+M. The installed Linux title includes the validated active release version; About shows local build revisions and recent included changes without a network lookup. Favorites uses the existing session-only picker; Downloads explicitly reports that download management is not implemented. The Windows trusted-only native preview also displays its adjacent release version in its title.
+The native [main menu and About panel](docs/NATIVE_MENU.md) opens from the tab strip or Ctrl+Shift+M. The installed Linux title includes the validated active release version; About shows local build revisions and recent included changes without a network lookup. Favorites uses the bounded picker and the selected local profile mode; Downloads explicitly reports that download management is not implemented. The Windows trusted-only native preview also displays its adjacent release version in its title.
 
 ![Native About panel in the authenticated alpha.28 Linux portable build](docs/screenshots/about-alpha28-actual.png)
 
 *Actual alpha.28 About panel after a verified private portable upgrade; the displayed source and engine revisions belong to that historical release.*
 
 ![Actual native favorites overlay](docs/screenshots/native-bookmarks.png)
+
+![Actual native favorites restored after closing and restarting with an isolated local profile](docs/screenshots/persistent-bookmarks.png)
 
 Actual X11 chrome from a deterministic isolated integration fixture, not a live website or mockup.
 

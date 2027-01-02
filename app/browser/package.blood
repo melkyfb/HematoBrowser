@@ -4,7 +4,7 @@ Package {
     deps: [Dep { name: "hemato.updates", caps: [.Process, .Clock] }, Dep { name: "engine.url" }, Dep { name: "bloodium.ipc" }, Dep { name: "bloodium.broker", caps: [.Process, .Clock] }, Dep { name: "bloodium.embed", caps: [.Process, .Clock] }]
     caps: [.Stdio, .Env, .Process, .Clock, .Fs]
     ffi: Ffi {
-        symbols: ["readlink", "XOpenDisplay", "XCloseDisplay", "XDefaultScreen", "XDefaultVisual", "XDefaultDepth", "XMatchVisualInfo", "XRootWindow", "XCreateSimpleWindow", "XDestroyWindow", "XStoreName", "XSelectInput", "XInternAtom", "XSetWMProtocols", "XCreateGC", "XFreeGC", "XCreateImage", "XDestroyImage", "memcpy", "memmove", "XPutPixel", "XPutImage", "XCreatePixmap", "XFreePixmap", "XCopyArea", "XSetGraphicsExposures", "XMapWindow", "XNextEvent", "XPending", "XFlush", "XSync", "XSetForeground", "XFillRectangle", "XDrawLine", "XDrawString", "XLookupString", "calloc", "free"]
+        symbols: ["openat", "mkdirat", "close", "statx", "getuid", "geteuid", "getpid", "__errno_location", "flock", "read", "write", "fsync", "fchmod", "renameat", "unlinkat", "getrandom", "readlink", "XOpenDisplay", "XCloseDisplay", "XDefaultScreen", "XDefaultVisual", "XDefaultDepth", "XMatchVisualInfo", "XRootWindow", "XCreateSimpleWindow", "XDestroyWindow", "XStoreName", "XSelectInput", "XInternAtom", "XSetWMProtocols", "XCreateGC", "XFreeGC", "XCreateImage", "XDestroyImage", "memcpy", "memmove", "XPutPixel", "XPutImage", "XCreatePixmap", "XFreePixmap", "XCopyArea", "XSetGraphicsExposures", "XMapWindow", "XNextEvent", "XPending", "XFlush", "XSync", "XSetForeground", "XFillRectangle", "XDrawLine", "XDrawString", "XLookupString", "calloc", "free"]
         linux: Link { libs: ["X11"] }
     }
 }

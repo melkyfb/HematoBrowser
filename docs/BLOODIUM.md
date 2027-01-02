@@ -338,3 +338,13 @@ background. Parked restoration still requires the exact saved viewport and
 clamped scroll; normal selected-view reflow follows restoration. Single-view
 interleaved reload retains its separate behavior. No arbitrary URLs, script
 authority, auto-retry after user cancellation, or display-latency guarantee.
+
+
+### Native local favorites profile
+
+Persistent Favorites are a Linux host capability, not an engine storage or
+network feature. The selected profile is local to the OS user, updated only
+by explicit native Save, and never supplied to the renderer or acquisition
+worker as a file descriptor. The independent engine and BEF contracts do
+not acquire filesystem, history, cookies, credential or sync authority.
+See [BOOKMARKS_PROFILE.md](BOOKMARKS_PROFILE.md) for the bounded profile.

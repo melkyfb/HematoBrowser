@@ -12,7 +12,7 @@ Scope: trusted local/loopback laboratory plus explicit static public HTTPS CLI e
 | JS | AST tree-walking subset, functions, closures, arrays, DOM queries and listeners; step/depth budgets | ECMAScript grammar/semantics, bytecode, GC, real timers/jobs, Promise, modules, Test262 |
 | Wasm | None | Decoder, validator, interpreter, isolated memory and tests |
 | Network | HTTP/1.1 GET, strict framing, 32 KiB headers, 16 MiB decompression cap, bounded loopback worker with five-second broker deadline and same-origin redirects; experimental HTTPS CLI using pinned unaudited Blood TLS 1.3, no remote JS | HTTP/2/3, full Fetch policies and streams, kernel network isolation, deadlines in legacy direct headless mode, cookies/cache |
-| Browser UI | X11/XWayland fixed 800×600 compatibility mode and opt-in bounded viewport reflow up to 1920×1200 with adaptive public chrome, separate navigation status, standard keyboard shortcuts, four bounded tabs with independent histories/snapshots, eight process-local favorites, page clicks/scroll, experimental static HTTPS with cancellable acquisition and same-origin link/resource policy; separate trusted Windows static preview | Native Wayland, Windows interactive browsing beyond a trusted static preview, general URL navigation, persistent inactive tab renderers, async renderer, full CSS responsiveness, complete hit testing |
+| Browser UI | X11/XWayland fixed 800×600 compatibility mode and opt-in bounded viewport reflow up to 1920×1200 with adaptive public chrome, separate navigation status, standard keyboard shortcuts, four bounded tabs with independent histories/snapshots, eight favorites with opt-in direct/default packaged Linux local persistence, page clicks/scroll, experimental static HTTPS with cancellable acquisition and same-origin link/resource policy; separate trusted Windows static preview | Native Wayland, Windows interactive browsing beyond a trusted static preview, general URL navigation, persistent inactive tab renderers, async renderer, full CSS responsiveness, complete hit testing |
 | Security | Bounded one-shot broker/renderer IPC, trusted-lab mode, child deadline and mandatory Linux seccomp and per-process CPU/address-space/core limits with negative probes | Complete audited sandbox, Windows containment, persistent authenticated broker, origin enforcement, quotas, security policies, privacy, audited TLS |
 | Release | Linux X11 and Windows headless pre-alpha artifact CI; DEB/RPM/BIN and MSI/Burn EXE installer pipeline; separately gated Windows preview ZIP | Native distribution coverage, complete Windows browser GUI, dependency/SBOM audit, signed distribution and updates |
 
@@ -580,7 +580,7 @@ The Linux distribution bundles a trusted local fixture and `run-embedded-demo.sh
 
 ## Native bookmarks
 
-The browser host owns a bounded list of eight canonical committed pages, shared across tabs for the lifetime of the process. Ctrl+D or Save toggles membership; the saved state is independent of the current address draft or pending HTTPS destination. Ctrl+Shift+B or List opens a browser-owned overlay with selected row, keyboard navigation, pointer selection and Escape dismissal. A selection navigates through the existing validated local/HTTPS path and tab history. No persistence, sync, clipboard access, remote scripts, added network permissions or changes to Bloodium. The native X11 suite verifies exact mock worker requests, committed frame pixels, toggling, removing, reopening across tabs, pending navigation and narrow/short viewports.
+The original browser bookmarks stage introduced a bounded list of eight canonical committed pages, shared across tabs for the lifetime of the process. Ctrl+D or Save toggles membership; the saved state is independent of the current address draft or pending HTTPS destination. Ctrl+Shift+B or List opens a browser-owned overlay with selected row, keyboard navigation, pointer selection and Escape dismissal. A selection navigates through the existing validated local/HTTPS path and tab history. That initial stage had no persistence, sync, clipboard access, remote scripts, added network permissions or changes to Bloodium; local persistence is documented in the later milestone. The native X11 suite verifies exact mock worker requests, committed frame pixels, toggling, removing, reopening across tabs, pending navigation and narrow/short viewports.
 
 
 ## Native Linux release discovery
@@ -948,3 +948,20 @@ No claim of hard real-time window response or arbitrary web capability.
 The current host pins standalone Bloodium main `b929fbdc510ba2f394ab013efadf28017995fdb6`, incorporating PRs #30 and #31. Optional BEF capture accepts a host-owned committed Frame and a top-left viewport-relative rectangle no larger than 512x512; exact quiescent token, dimensions, scroll and source byte length are checked before copying owned compact RGBA8. Stale, cross-view, pending, parked/lost and malformed or out-of-bounds requests fail closed. Pixels are supplied by the host and not authenticated; no OS capture, worker IPC, encoding, persistence or new capture authority. The existing host does not consume this API.
 
 Trusted-local checkbox and radio inputs distinguish live checkedness from content/defaultChecked, preserve dirty/indeterminate and clone state, and support checked/disabled selectors. Cancelled click pre-activation restores state; connected changes emit bubbling input/change, and disabled controls suppress activation. The bounded radio subset groups same-root named inputs by nearest ancestor form and refuses ambiguous explicit-form/oversized groups. Native persistent coordinate samples match optional isolated Firefox across 18 interior pixels; script-disabled trusted-local input toggles pure state. Public remote activation/JS are disabled; keyboard/text input, label forwarding, full form submission and credential/network authority not supplied. Both fixtures are mandatory Linux release gates. The four-slot host transactional viewport, local typed follow and DEB readiness remain unchanged.
+
+## Native persistent Favorites profile
+
+The packaged Linux launcher defaults to explicit-save local favorites, while
+direct HTTPS labs opt in explicitly. A verified legacy managed BIN launch
+with the actual stamped active executable and private root/current slot may
+also use persistence; an environment value alone cannot enable it. The
+versioned private HOME profile uses anchored no-follow directory walking,
+statx owner/mode/link/size/inode checks, nonblocking cooperating-instance
+lock, bounded canonical URL-only records, and an exclusive temporary file
+with file sync, atomic rename and directory sync. Userinfo, query-bearing
+URLs, noncanonical and malformed records are refused. Existing invalid state
+is never truncated. Explicit Save is the only write trigger; no history,
+secret storage, sync, or remote behavior is added. Direct/packaged
+session-only mode remains available. Real X11 restarts, current/legacy
+launcher and hostile filesystem regressions are mandatory Linux gates.
+See [BOOKMARKS_PROFILE.md](BOOKMARKS_PROFILE.md) for trust boundaries.
