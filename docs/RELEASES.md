@@ -173,3 +173,6 @@ New distributions after the repository split record both `SOURCE_COMMIT` (Hemato
 
 
 The experimental Linux HTTPS GUI supports process-local favorites: Ctrl+D / Save toggles the committed page, Ctrl+Shift+B / List opens the eight-entry list, Up/Down and Enter or a click selects an entry, Escape dismisses. Favorites are not persisted or synced. The release GUI gate includes native bookmark regression coverage.
+
+
+The Linux trusted-local BEF host uses the pinned multi-view API with an application-scoped view issuer; it remains a single-window preview. The packaged engine's two-view regression suite checks independent renderer ownership and wrong-view token refusal. The pin also carries flex column alignment improvements.
