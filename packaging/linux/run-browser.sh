@@ -5,6 +5,11 @@ set -euo pipefail
 umask 077
 root=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")
 arg=${1:-}
+profile_args=(--persistent-bookmarks)
+if [[ $arg == --session-only ]]; then
+    arg=""
+    profile_args=(--session-only-bookmarks)
+fi
 active=$root
 managed=0
 if [[ -f "$root/PORTABLE_MANAGED" && ! -L "$root/PORTABLE_MANAGED" && $(cat "$root/PORTABLE_MANAGED") == hemato-portable-v1 ]]; then
@@ -173,4 +178,4 @@ if [[ $managed == 0 && $root == /opt/hemato-browser && -x /usr/bin/dpkg-query ]]
         HEMATO_DEB_INSTALL=1
     fi
 fi
-exec "$active/bin/hemato-browser" --responsive-web-ui "$active/bin/hemato-session-renderer" "$active/bin/hemato-network"
+exec "$active/bin/hemato-browser" --responsive-web-ui "$active/bin/hemato-session-renderer" "$active/bin/hemato-network" "${profile_args[@]}"

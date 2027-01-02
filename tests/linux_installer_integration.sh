@@ -11,6 +11,7 @@ rpm="$out/hemato-browser-linux-x86_64.rpm"
 bin="$out/hemato-browser-linux-x86_64.bin"
 bundle="$work/archive/hemato-browser-linux-x86_64"
 mkdir -p "$work/archive" "$work/deb" "$work/rpm" "$work/rpmdb"
+mkdir -m 700 "$work/profile-home"
 tar -xzf "$out/hemato-browser-linux-x86_64.tar.gz" -C "$work/archive"
 change_args=()
 if [[ ${GITHUB_REF_TYPE:-} == tag ]]; then
@@ -59,7 +60,7 @@ for path in "$work/deb" "$work/rpm"; do
     "$path/usr/bin/hemato-headless" --dump-dom "$path/opt/hemato-browser/examples/hello.html" > "$work/dom"
     desktop-file-validate "$path/usr/share/applications/hemato-browser.desktop"
     if [[ ${VALIDATE_INSTALLER_GUI:-0} == 1 ]]; then
-        xvfb-run -a -s '-screen 0 1280x800x24' bash -euc '
+        HOME="$work/profile-home" xvfb-run -a -s '-screen 0 1280x800x24' bash -euc '
             "$1" & app=$!
             trap "kill $app 2>/dev/null || true; wait $app 2>/dev/null || true" EXIT
             for _ in {1..100}; do
