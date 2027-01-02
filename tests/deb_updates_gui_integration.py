@@ -19,7 +19,7 @@ def windows():
     return set(re.findall(pattern, subprocess.check_output(['xwininfo', '-root', '-tree'], text=True)))
 
 old = windows()
-with tempfile.TemporaryDirectory(prefix='hemato-bookmarks-') as tmp:
+with tempfile.TemporaryDirectory(prefix='hemato-deb-gui-') as tmp:
     log = Path(tmp) / 'calls'
     worker = Path(tmp) / 'network'
     worker.write_text(f"""#!/usr/bin/python3
@@ -36,7 +36,8 @@ sys.stdout.write(json.dumps({{'url':url,'html':'<style>html,body{{background:'+c
     # Only the isolated desktop fixture sees the fixed updater and mock
     # release endpoint. The real host /opt and /usr/bin are never changed.
     controls=Path(tmp)/'controls'
-    fake=Path(tmp)/'package'
+    sandbox_opt=Path(tmp)/'opt'
+    fake=sandbox_opt/'hemato-browser'
     (fake/'bin').mkdir(parents=True)
     updater=fake/'bin/hemato-updater'
     updater.write_text(f"#!/bin/bash\nprintf '%s\\n' \"$*\" >> {str(controls)!r}\nexit 0\n")
@@ -52,7 +53,7 @@ sys.stdout.write(json.dumps({{'url':url,'html':'<style>html,body{{background:'+c
     curl.chmod(0o755)
     sandbox=["bwrap","--unshare-user","--uid",str(os.getuid()),"--gid",str(os.getgid()),"--unshare-net","--die-with-parent",
              "--ro-bind","/","/","--bind",tmp,tmp,"--dev","/dev","--proc","/proc",
-             "--ro-bind",str(fake),"/opt/hemato-browser","--ro-bind",str(curl),"/usr/bin/curl"]
+             "--ro-bind",str(sandbox_opt),"/opt","--ro-bind",str(curl),"/usr/bin/curl"]
     p = subprocess.Popen(sandbox+["--",str(browser),'--experimental-web-ui',str(renderer),str(worker)],
                          stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
                          env={**os.environ,"HEMATO_INSTALLED_VERSION":"v0.1.0-alpha.1","HEMATO_DEB_INSTALL":"1","HEMATO_PORTABLE_LAUNCHER":""})
