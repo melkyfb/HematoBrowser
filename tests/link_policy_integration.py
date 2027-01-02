@@ -2,6 +2,7 @@
 """Live X11 session events; only this test's own window is accessed."""
 import ctypes as C, os, re, struct, subprocess, time
 from pathlib import Path
+from x11_test_utils import wait_viewable
 browser=Path(os.environ['BROWSER']).resolve()
 renderer=Path(os.environ['SESSION_RENDERER']).resolve()
 import tempfile
@@ -70,6 +71,7 @@ def test_rejected_scroll(renderer,description,marker=None):
             time.sleep(.1)
         assert len(fresh)==1
         w=int(fresh.pop(),16)
+        wait_viewable(p,w)
         x=C.CDLL('libX11.so.6')
         x.XOpenDisplay.restype=C.c_void_p; d=x.XOpenDisplay(None); assert d
         x.XGetImage.argtypes=[C.c_void_p,C.c_ulong,C.c_int,C.c_int,C.c_uint,C.c_uint,C.c_ulong,C.c_int]; x.XGetImage.restype=C.c_void_p
