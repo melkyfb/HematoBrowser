@@ -649,3 +649,25 @@ The X11 trusted-local host adopts the engine's independent old-input and replace
 An old-input completion may update only the still-current view before replacement. Candidate validation first retires the old input renderer; the host consumes the exactly-once StaleFrame notification separately, clears old queued wheel and in-flight intent, commits the new correlated token and reflows the current window. The presentation fence resolves only after any no-op/reflow intents, before accepting new positional clicks. Unexpected supersession outcomes fail closed rather than displaying old pixels. An invalid or cancelled candidate leaves the pending old input and queue intact; an invalid old input marks its renderer Lost but keeps any candidate owned and able to commit. Escape prioritizes cancellation of the candidate; Shift+Escape independently targets old input. Close consumes the session and reaps both owned workers. No action replay, arbitrary URL access, remote scripts, credentials, new capability, persistent BEF tabs or general asynchronous public-browser rendering is introduced.
 
 The native trusted gated-renderer regression verifies both completion orders, stale wheel discard, fresh-generation first click, malformed candidate and malformed old-input independence, Escape/Shift+Escape cancellation, and close cleanup. Previous real-document native reload/scroll/resize, queue and history/update tests remain part of the release gate.
+
+
+## Bloodium break-spaces and bounded fleet pin
+
+The host pins standalone Bloodium main `81b1c80797de67126c75574274492ad8190e683e`
+including PRs #12 and #13. The cascade now distinguishes
+`white-space:break-spaces` from `pre`, preserving ASCII whitespace
+and allowing a break after each preserved separator. Leading and
+trailing spaces, whitespace-only lines, forced breaks and scoped
+intrinsic measurements are covered by native tests. Tab stops,
+Unicode line breaking and mixed-node intrinsic sizing remain incomplete.
+
+The additive [BEF fleet API](https://github.com/melkyfb/Bloodium/blob/81b1c80797de67126c75574274492ad8190e683e/docs/BEF_FLEET.md)
+owns 1–16 trusted local views with a rotating cursor and alternating
+same-view candidate/input scheduling. It advances one pending
+operation per tick; view identities remain isolated, and closing a
+view or the whole fleet consumes owned renderer workers. The Linux
+release harness runs the upstream `embed_fleet_integration.py` suite
+alongside the existing same-view regression. The native host continues
+to own a single BEF Session directly, not a fleet; no new browser tabs,
+remote browsing, scripts, credentials, networking capabilities or
+Windows renderer containment are introduced.

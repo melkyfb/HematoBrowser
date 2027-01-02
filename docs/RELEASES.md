@@ -129,7 +129,9 @@ installers and verified automatic updates remain release gates.
 The workflow pins Blood v0.0.28 and the exact upstream toolchain archive
 hashes, builds from source on Linux and Windows, and runs the appropriate
 native regression suite before generating installers from those same
-checksummed archives. Linux CI inspects/extracts DEB/RPM, launches the
+checksummed archives. The Linux engine gate includes the pinned BEF
+standalone fleet regression (fair polling, view identity, fault isolation
+and child cleanup); the native host still embeds one trusted-local view. Linux CI inspects/extracts DEB/RPM, launches the
 installed-path CLI and GUI, and checks the portable install/corruption
 policy. Windows CI uses WiX 3.14.1 to build an MSI and an offline EXE
 containing it, then exercises actual installation, CLI and uninstall from
