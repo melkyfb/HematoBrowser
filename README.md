@@ -181,8 +181,11 @@ is a production web browser; Windows has no general browsing GUI or renderer san
 New managed per-user Linux BIN installs can explicitly opt in to authenticated
 portable updates on the next launch, using validated GitHub build provenance,
 private staging and rollback. Eligible package-managed Linux amd64 DEB installs
-also offer **Update → Install DEB**, authenticating the official package before
-an explicit system administrator approval. This requires trusted system GitHub
+also offer **Update → Install DEB** when an eligible newer release and local
+prerequisites are available. The native readiness check does not download or
+install; the separate action authenticates the official package before an
+explicit system administrator approval, reporting cancellation/denial and
+verification/package-manager failure distinctly. This requires trusted system GitHub
 CLI 2.102 or later and a graphical polkit agent; no automatic DEB activation,
 APT enrollment or portable-style system rollback. RPM, older/unmanaged archives
 and Windows remain manual/advisory. Historical releases without the exact

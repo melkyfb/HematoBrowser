@@ -19,10 +19,17 @@ boundary is described below; automatic system upgrades remain disabled.
 
 The native Linux package launcher exposes Install DEB only for the installed
 amd64 `hemato-browser` DEB under the fixed root-owned `/opt/hemato-browser`
-location, with a matching dpkg database version and an available OS polkit
-launcher. RPM, TAR and managed portable BIN paths are unchanged. Clicking
-Update checks availability; a separate Install DEB click is required before
-the unprivileged worker downloads or verifies the selected package.
+location and matching dpkg database version. RPM, TAR and managed portable
+BIN paths are unchanged. Clicking Update calls a bounded read-only check in
+the installed native updater. It distinguishes no newer eligible release,
+current running/installed version mismatch, missing update assets, unavailable
+metadata, missing/untrusted or unsupported system GitHub CLI, and unavailable
+fixed OS authorization executable. Install DEB appears only when these
+prerequisites and the exact newest same-channel asset names are present.
+Readiness is not publisher authentication; a separate Install DEB click is
+required before the unprivileged worker downloads or authenticates the selected
+package. No background check, install or administrator prompt is triggered by
+readiness.
 
 The worker accepts only the newest eligible same-channel release, checked
 against the official repository's HTTPS metadata, exact tag commit, fixed
@@ -42,10 +49,13 @@ Only after unprivileged verification does the worker invoke the fixed
 root-owned updater through `pkexec --disable-internal-agent`, with a
 minimal fixed environment. The desktop OS authorization agent, not the
 browser or any webpage, presents administrator approval. No sudo, silent
-elevation or automatic DEB update. If the desktop authorization agent or
-trusted verifier is unavailable or approval is cancelled, the update fails
-and the existing installation remains available for ordinary package-manager
-maintenance.
+elevation or automatic DEB update. If authorization is dismissed, the native worker maps documented pkexec exit
+126 to an explicit cancellation message, including a broken handoff pipe;
+exit 127 means authorization unavailable or denied, not a claimed dialog
+cancellation. Other verification/package-manager errors are reported distinctly
+without raw process output. The existing installation remains available for
+ordinary package-manager maintenance where the failed action did not begin a
+package-manager transaction.
 
 The elevated worker receives a bounded byte frame over stdin (30-second
 receipt deadline), never a user-supplied filesystem path. It checks actual
@@ -73,5 +83,8 @@ native root worker independently verified that official signed artifact and
 upgraded a synthetic alpha23 package to the actual alpha24 DEB using real
 dpkg in a private user and mount namespace, checking exact source and engine
 stamps and native smoke. Older prior-tag bundles cannot authenticate their DEB.
-The actual graphical desktop polkit prompt remains unverified; no live user
-system installation was performed.
+The actual official alpha25 package was subsequently upgraded to official
+alpha26 using its own native updater and the real private dpkg database; exact
+runtime files, aliases, source/engine stamps, smoke and replay rejection passed.
+Actual graphical desktop polkit interaction remains unverified; neither test
+installed anything into the live user system.

@@ -166,7 +166,7 @@ fi
 # Only the actual system DEB package exposes the explicit administrator
 # update action. RPM, archive and managed BIN installations stay separate.
 export HEMATO_DEB_INSTALL=""
-if [[ $managed == 0 && $root == /opt/hemato-browser && -x /usr/bin/pkexec && -x /usr/bin/dpkg-query ]] && valid_tag "$HEMATO_INSTALLED_VERSION"; then
+if [[ $managed == 0 && $root == /opt/hemato-browser && -x /usr/bin/dpkg-query ]] && valid_tag "$HEMATO_INSTALLED_VERSION"; then
     deb_version=${HEMATO_INSTALLED_VERSION#v}
     deb_version=${deb_version/-alpha./~alpha.}
     if [[ $(/usr/bin/dpkg-query -W -f='${db:Status-Abbrev} ${Version} ${Architecture}' hemato-browser:amd64 2>/dev/null || true) == "ii  $deb_version amd64" ]]; then
