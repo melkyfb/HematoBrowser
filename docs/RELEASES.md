@@ -285,3 +285,13 @@ trusted classic-script laboratory. Native bundle validation and six readiness
 pixel samples are gated. The host still supplies plain trusted HTML and does
 not adopt bundle APIs; public remote JavaScript remains disabled. No filesystem,
 network, credential authority or full event-loop compatibility is added.
+
+
+### Transactional initial viewport and virtual page tasks
+
+Pins optional prepublication candidate viewport/scroll targets and bounded
+trusted-local FIFO microtasks and one-shot virtual timers. Native target-frame
+and task scheduler fixtures are gated; the host retains its existing explicit
+typed local navigation and worker policy, with no new targeted-start adoption.
+No wall-clock delivery, remote JavaScript, full event loop, arbitrary URLs or
+new network privileges.
