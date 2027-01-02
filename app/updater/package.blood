@@ -3,4 +3,5 @@ Package {
     version: "0.1.0"
     deps: [Dep { name: "hemato.updates", caps: [.Process, .Clock] }]
     caps: [.Stdio, .Env, .Process, .Clock, .Fs]
+    ffi: Ffi { symbols: ["poll"], linux: Link { libs: ["c"] } }
 }

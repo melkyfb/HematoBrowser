@@ -25,3 +25,26 @@ fn configure_auto_update(enable:bool)->str needs {std.sys.Env,std.sys.Process,st
     if hemato.updates.capture(cmd,4096u64,3000000000u64).is_none() {return "Update setting failed"}
     if enable {"Update setting: automatic verified updates enabled on restart"} else {"Update setting: automatic updates disabled"}
 }
+
+// Marker is provided only by the real system DEB launcher; even if forged,
+// the worker rechecks the live dpkg database before any download or elevation.
+fn deb_update_supported()->bool needs {std.sys.Env} {
+    std.sys.Env.var("HEMATO_DEB_INSTALL")==.Some("1")
+}
+
+fn available_deb_tag(status:str)->Option<str> needs {std.sys.Env} {
+    if !deb_update_supported() || !status.starts_with("Update available: ") || !status.ends_with(" (manual install)") {return .None}
+    let tag=status[18u64..status.len()-17u64].clone()
+    if hemato.updates.version_rank(tag).is_none() {return .None}
+    .Some(tag)
+}
+
+fn install_deb_update(tag:str)->str needs {std.sys.Env,std.sys.Process} {
+    if !deb_update_supported() || hemato.updates.version_rank(tag).is_none() {return "Update Debian package unavailable"}
+    let cmd=std.sys.command("/opt/hemato-browser/bin/hemato-updater")
+    cmd.args=["--deb-update",tag.clone()]
+    // Only fixed native worker output. Do not impose a process timeout that
+    // could interrupt the system package manager after administrator approval.
+    let ok=try {let _=std.sys.Process.run(cmd)?;true} catch {_=>false}
+    if ok {"Update installed: $tag. Restart browser."} else {"Update failed or cancelled: require verified DEB, gh 2.102+ and OS approval"}
+}

@@ -1,0 +1,230 @@
+/// Explicit Debian package upgrade. The unprivileged worker verifies the
+/// selected release, then sends bounded bytes (not file paths) to an
+/// OS-authorized root process, which independently authenticates its own
+/// private copy and invokes the system package manager.
+namespace app.updater
+
+const DEB_BUNDLE_MAX:u64=4194304u64
+const DEB_FRAME_MAX:u64=MAX_ASSET+DEB_BUNDLE_MAX+200u64
+const DEB_UPDATER:str="/opt/hemato-browser/bin/hemato-updater"
+
+@repr(C)
+@derive(Copy)
+struct DebPoll {
+    fd:i32
+    events:i16
+    revents:i16
+}
+
+@target(os: "linux")
+extern service DebInput {
+    fn ready(mut fd:DebPoll,count:u64,milliseconds:i32)->i32 = "poll"
+}
+
+// The root receipt phase has a strict deadline and maximum byte count.
+// Once the package manager begins, no frontend deadline may interrupt it.
+fn receive_deb_frame()->Option<std.bytes.Bytes> needs {DebInput,std.sys.Stdio,std.sys.Clock} {
+    let started=std.sys.Clock.now()
+    let received=std.bytes.Bytes.new()
+    loop {
+        let elapsed=std.sys.Clock.now()-started
+        if elapsed>=30000000000u64 {return .None}
+        let fd=DebPoll{fd:0i32,events:1i16,revents:0i16}
+        let ms=((30000000000u64-elapsed)/1000000u64).to_i32()
+        if DebInput.ready(mut fd,1u64,ms)<=0i32 || (fd.revents&25i16)==0i16 {return .None}
+        let count=try {std.sys.Stdio.read_in(mut received)?} catch {_=>return .None}
+        if received.len()>DEB_FRAME_MAX {return .None}
+        if count==0u64 {return .Some(received)}
+    }
+}
+
+fn trusted_deb_worker()->bool needs {std.sys.Process,std.sys.Clock} {
+    for dir in ["/opt","/opt/hemato-browser","/opt/hemato-browser/bin"] {
+        if tool("/usr/bin/stat",["--format=%u:%a:%F","--",dir.clone()],256u64,1000000000u64)!=.Some("0:755:directory\n") {return false}
+    }
+    tool("/usr/bin/stat",["--format=%u:%a:%F","--",DEB_UPDATER],256u64,1000000000u64)==.Some("0:755:regular file\n") &&
+        tool("/usr/bin/realpath",["-e","--",DEB_UPDATER],8192u64,1000000000u64)==.Some("$DEB_UPDATER\n")
+}
+
+struct DebFrame {
+    tag:str
+    commit:str
+    digest:str
+    bundle:Vec<u8>
+    package:Vec<u8>
+}
+
+fn frame_bytes(f:DebFrame)->std.bytes.Bytes {
+    let b=std.bytes.Bytes.new()
+    b.push_str("HDU1")
+    b.push_byte(f.tag.len().to_u8())
+    b.push_str(f.tag)
+    b.push_str(f.commit)
+    b.push_str(f.digest)
+    b.push_u32_le(f.bundle.len().to_u32())
+    b.push_bytes(f.bundle.view_of())
+    b.push_bytes(f.package.view_of())
+    b
+}
+
+fn decode_frame(raw:[u8])->Option<DebFrame> {
+    if raw.len()<115u64 || raw.len()>DEB_FRAME_MAX || raw[0u64..4u64]!=std.bytes.of_str("HDU1").view_of() {return .None}
+    let n=raw[4u64].to_u64()
+    if n<6u64 || n>28u64 || raw.len()<114u64+n {return .None}
+    let .Ok(tag)=try std.text.from_utf8_slice(raw[5u64..5u64+n]) else {return .None}
+    if hemato.updates.version_rank(tag).is_none() {return .None}
+    let .Ok(commit)=try std.text.from_utf8_slice(raw[5u64+n..45u64+n]) else {return .None}
+    let .Ok(digest)=try std.text.from_utf8_slice(raw[45u64+n..109u64+n]) else {return .None}
+    if !hemato.updates.valid_hex(commit,40u64) || !hemato.updates.valid_hex(digest,64u64) {return .None}
+    let start=109u64+n
+    let length=raw[start].to_u64() | (raw[start+1u64].to_u64()<<8u64) | (raw[start+2u64].to_u64()<<16u64) | (raw[start+3u64].to_u64()<<24u64)
+    let end=start+4u64+length
+    if length==0u64 || length>DEB_BUNDLE_MAX || end>=raw.len() || raw.len()-end>MAX_ASSET {return .None}
+    .Some(DebFrame{tag:tag,commit:commit,digest:digest,bundle:raw[start+4u64..end].to_vec(),package:raw[end..raw.len()].to_vec()})
+}
+
+fn private_stage()->Option<str> needs {std.sys.Process,std.sys.Clock} {
+    let .Some(raw)=tool("/usr/bin/mktemp",["-d","/tmp/hemato-deb.XXXXXXXX"],512u64,2000000000u64) else {return .None}
+    let stage=raw.trim().clone()
+    if !stage.starts_with("/tmp/hemato-deb.") || stage.len()!=24u64 {return .None}
+    for c in std.bytes.of_str(stage[16u64..stage.len()]) {
+        if !((c>=48u8 && c<=57u8) || (c>=65u8 && c<=90u8) || (c>=97u8 && c<=122u8)) {return .None}
+    }
+    let .Some(uid)=tool("/usr/bin/id",["-u"],64u64,1000000000u64) else {return .None}
+    if tool("/usr/bin/stat",["--format=%u:%a:%F","--",stage.clone()],256u64,1000000000u64)!=.Some("${uid.trim()}:700:directory\n") {return .None}
+    .Some(stage)
+}
+
+fn remove_stage(stage:str) needs {std.sys.Process,std.sys.Clock} {
+    let _=tool("/usr/bin/rm",["-rf","--",stage.clone()],256u64,10000000000u64)
+}
+
+fn bounded_text(path:str,max:u64)->Option<str> needs {std.sys.Fs} {
+    let data=try {std.sys.Fs.read_regular_bounded_nofollow(path,max)?} catch {_=>return .None}
+    try data.to_str()
+}
+
+fn installed_deb()->Option<str> needs {std.sys.Process,std.sys.Clock,std.sys.Fs} {
+    let .Some(raw)=bounded_text("/opt/hemato-browser/INSTALLER_VERSION",32u64) else {return .None}
+    let tag=raw.trim().clone()
+    let .Some(ver)=hemato.updates.deb_version(tag) else {return .None}
+    if raw!="$tag\n" {return .None}
+    let query=tool("/usr/bin/dpkg-query",["-W",r"-f=${db:Status-Abbrev}\t${Version}\t${Architecture}\n","hemato-browser:amd64"],512u64,2000000000u64)
+    if query!=.Some("ii \t$ver\tamd64\n") {return .None}
+    .Some(tag)
+}
+
+fn select_deb(installed:str,tag:str)->Option<str> needs {std.sys.Process,std.sys.Clock} {
+    let .Some(raw)=hemato.updates.release_metadata() else {return .None}
+    if hemato.updates.newest_release(installed,raw)!=.Some(tag.clone()) || !hemato.updates.has_deb_assets(raw,tag) {return .None}
+    hemato.updates.release_commit(tag)
+}
+
+fn deb_verified(stage:str,tag:str,commit:str)->bool needs {std.sys.Process,std.sys.Clock,std.sys.Fs} {
+    let .Some(ver)=hemato.updates.deb_version(tag) else {return false}
+    let .Some(gh)=tool("/usr/bin/gh",["--version"],4096u64,2000000000u64) else {return false}
+    if !verifier_version(gh) || !checksum_matches_for(stage,hemato.updates.DEB_NAME,hemato.updates.DEB_DIGEST) || !provenance_for(stage,tag,commit,hemato.updates.DEB_NAME) {return false}
+    let path="$stage/${hemato.updates.DEB_NAME}"
+    for field in ["Package","Architecture","Version"] {
+        let expected=if field=="Package" {"hemato-browser"} else if field=="Architecture" {"amd64"} else {ver.clone()}
+        if tool("/usr/bin/dpkg-deb",["-f",path.clone(),field.clone()],512u64,5000000000u64)!=.Some("$expected\n") {return false}
+    }
+    deb_contents_valid(path,tag,commit)
+}
+
+fn deb_contents_valid(path:str,tag:str,commit:str)->bool needs {std.sys.Process,std.sys.Clock} {
+    // Bound decompression and inspect the authenticated tar in memory.
+    // No maintainer scripts, special files or arbitrary system paths.
+    let control=std.sys.command("/usr/bin/dpkg-deb")
+    control.args=["--ctrl-tarfile",path.clone()]
+    control.env=.Some([])
+    let .Some(ctrl)=hemato.updates.capture(control,1048576u64,10000000000u64) else {return false}
+    if !deb_control_valid(ctrl.view_of()) {return false}
+    let payload=std.sys.command("/usr/bin/dpkg-deb")
+    payload.args=["--fsys-tarfile",path.clone()]
+    payload.env=.Some([])
+    let .Some(raw)=hemato.updates.capture(payload,MAX_UNPACKED,15000000000u64) else {return false}
+    deb_payload_valid(raw.view_of(),tag,commit)
+}
+
+fn collect_deb(stage:str,tag:str,commit:str)->Option<DebFrame> needs {std.sys.Process,std.sys.Clock,std.sys.Fs} {
+    if !download(tag,hemato.updates.DEB_DIGEST,stage,512u64) || !download(tag,hemato.updates.BUNDLE_NAME,stage,DEB_BUNDLE_MAX) || !download(tag,hemato.updates.DEB_NAME,stage,MAX_ASSET) {return .None}
+    if !deb_verified(stage,tag,commit) {return .None}
+    let .Some(record)=bounded_text("$stage/${hemato.updates.DEB_DIGEST}",512u64) else {return .None}
+    let .Some(digest)=checksum_digest_for(record,hemato.updates.DEB_NAME) else {return .None}
+    let bundle=try {std.sys.Fs.read_regular_bounded_nofollow("$stage/${hemato.updates.BUNDLE_NAME}",DEB_BUNDLE_MAX)?} catch {_=>return .None}
+    let package=try {std.sys.Fs.read_regular_bounded_nofollow("$stage/${hemato.updates.DEB_NAME}",MAX_ASSET)?} catch {_=>return .None}
+    .Some(DebFrame{tag:tag.clone(),commit:commit.clone(),digest:digest,bundle:std.bytes.Bytes.into_vec(move bundle),package:std.bytes.Bytes.into_vec(move package)})
+}
+
+fn deb_update(tag:str)->u8 needs {std.sys.Stdio,std.sys.Process,std.sys.Clock,std.sys.Fs} {
+    if !trusted_deb_worker() {std.sys.Stdio.eprintln("System updater is not a root-owned package executable");return 2u8}
+    let .Some(installed)=installed_deb() else {std.sys.Stdio.eprintln("No matching installed amd64 Debian package");return 2u8}
+    let .Some(commit)=select_deb(installed,tag) else {std.sys.Stdio.eprintln("Selected DEB release unavailable or no longer newest");return 12u8}
+    let .Some(stage)=private_stage() else {return 12u8}
+    defer {remove_stage(stage)}
+    let .Some(frame)=collect_deb(stage,tag,commit) else {std.sys.Stdio.eprintln("DEB download, identity or publisher provenance refused; require trusted gh 2.102+");return 12u8}
+    let bytes=frame_bytes(frame)
+    // No caller-supplied path, environment, command, or terminal credential
+    // channel. The desktop policy agent owns confirmation. Do not kill an
+    // authorized package-manager operation on a browser-side timeout.
+    let cmd=std.sys.command("/usr/bin/pkexec")
+    cmd.args=["--disable-internal-agent",DEB_UPDATER,"--install-deb-stdin"]
+    cmd.env=.Some(["PATH=/usr/sbin:/usr/bin:/sbin:/bin","LANG=C"])
+    let opts=std.sys.SpawnOptions.piped()
+    opts.stdout=.Null
+    opts.stderr=.Null
+    let child=try {std.sys.spawn_io(cmd,opts)?} catch {_=>return 13u8}
+    if (try child.write_all(bytes.view_of())) is .Err(_) {child.close_stdin();let _=try child.wait();return 13u8}
+    child.close_stdin()
+    let .Ok(result)=try child.wait() else {return 13u8}
+    if !(result is .Code{code:0u8}) {return 13u8}
+    if installed_deb()!=.Some(tag.clone()) {return 13u8}
+    0u8
+}
+
+fn install_deb_stdin()->u8 needs {DebInput,std.sys.Stdio,std.sys.Process,std.sys.Clock,std.sys.Fs} {
+    if tool("/usr/bin/id",["-u"],64u64,1000000000u64)!=.Some("0\n") {return 2u8}
+    let .Some(installed)=installed_deb() else {return 2u8}
+    let .Some(raw)=receive_deb_frame() else {return 12u8}
+    let .Some(frame)=decode_frame(raw.view_of()) else {return 12u8}
+    if select_deb(installed,frame.tag)!=.Some(frame.commit.clone()) {return 12u8}
+    let .Some(stage)=private_stage() else {return 12u8}
+    defer {remove_stage(stage)}
+    let tag=frame.tag.clone()
+    let commit=frame.commit.clone()
+    let digest=frame.digest.clone()
+    let path="$stage/${hemato.updates.DEB_NAME}"
+    let written=try {
+        std.sys.Fs.write(path,frame.package.clone())?
+        std.sys.Fs.write("$stage/${hemato.updates.BUNDLE_NAME}",frame.bundle.clone())?
+        std.sys.Fs.write("$stage/${hemato.updates.DEB_DIGEST}",std.bytes.of_str("$digest  ${hemato.updates.DEB_NAME}\n"))?
+        true
+    } catch {_=>false}
+    if !written || !deb_verified(stage,tag,commit) || installed_deb()!=.Some(installed.clone()) {return 12u8}
+    // Root-owned private bytes are now reauthenticated. dpkg's own lock and
+    // refuse-downgrade policy guard against a concurrent package update.
+    let cmd=std.sys.command("/usr/bin/dpkg")
+    cmd.args=["--refuse-downgrade","--skip-same-version","--install","--",path]
+    cmd.env=.Some(["PATH=/usr/sbin:/usr/bin:/sbin:/bin","LANG=C","HOME=$stage","DEBIAN_FRONTEND=noninteractive"])
+    let opts=std.sys.SpawnOptions.piped()
+    opts.stdout=.Null
+    opts.stderr=.Null
+    let child=try {std.sys.spawn_io(cmd,opts)?} catch {_=>return 13u8}
+    child.close_stdin()
+    let .Ok(result)=try child.wait() else {return 13u8}
+    if !(result is .Code{code:0u8}) || installed_deb()!=.Some(tag) {return 13u8}
+    0u8
+}
+
+test "DEB frame accepts bounded exact bytes and rejects malformed headers" {
+    let frame=DebFrame{tag:"v0.1.0-alpha.3",commit:"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",digest:"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",bundle:[1u8,2u8],package:[3u8,4u8]}
+    let raw=frame_bytes(frame)
+    let .Some(parsed)=decode_frame(raw.view_of()) else {assert false;return}
+    assert parsed.tag==frame.tag && parsed.commit==frame.commit && parsed.digest==frame.digest
+    assert parsed.bundle==frame.bundle && parsed.package==frame.package
+    assert decode_frame(raw.view_of()[0u64..20u64]).is_none()
+    assert decode_frame(std.bytes.of_str("bad")).is_none()
+    assert hemato.updates.deb_version("v0.1.0-alpha.3")==.Some("0.1.0~alpha.3")
+    assert hemato.updates.deb_version("v0.1.0-alpha.999").is_none()
+}

@@ -1,0 +1,101 @@
+/// Debian data/control tar preflight after publisher authentication.
+/// No extraction, pathname traversal, script execution, special files,
+/// setuid bits or unbounded decompression in the verifier.
+namespace app.updater
+
+struct DebTarEntry {
+    name:str
+    offset:u64
+    size:u64
+    kind:u8
+}
+
+fn deb_safe_name(name:str,directory:bool,control:bool)->bool {
+    if name=="./" {return directory}
+    if !name.starts_with("./") || name.len()>100u64 || directory!=name.ends_with("/") {return false}
+    let path=if directory {name[2u64..name.len()-1u64].clone()} else {name[2u64..name.len()].clone()}
+    for component in path.split("/") {
+        if component=="" || component=="." || component==".." {return false}
+        for c in std.bytes.of_str(component) {
+            if !((c>=48u8 && c<=57u8) || (c>=65u8 && c<=90u8) || (c>=97u8 && c<=122u8) || c==45u8 || c==46u8 || c==95u8) {return false}
+        }
+    }
+    if control {return !directory && path=="control"}
+    if directory {return path=="opt" || path=="opt/hemato-browser" || path.starts_with("opt/hemato-browser/") || path=="usr" || path=="usr/bin" || path=="usr/share" || path=="usr/share/applications"}
+    path.starts_with("opt/hemato-browser/") || path=="usr/bin/hemato-browser" || path=="usr/bin/hemato-headless" || path=="usr/share/applications/hemato-browser.desktop"
+}
+
+fn deb_tar_entry(data:[u8],at:u64,control:bool)->Option<DebTarEntry> {
+    if data.len-at<512u64 {return .None}
+    let hdr=data[at..at+512u64]
+    if hdr[257u64..262u64]!=std.bytes.of_str("ustar").view_of() || !all_zero(hdr[345u64..500u64]) {return .None}
+    let .Some(expected)=octal(hdr[148u64..156u64]) else {return .None}
+    let sum=0u64
+    for i in 0u64..512u64 {sum+=if i>=148u64 && i<156u64 {32u64} else {hdr[i].to_u64()}}
+    if sum!=expected {return .None}
+    let .Some(name)=header_text(hdr[0u64..100u64]) else {return .None}
+    let kind=hdr[156u64]
+    let directory=kind==53u8
+    let regular=kind==48u8 || kind==0u8
+    let link=kind==50u8
+    if !directory && !regular && !link {return .None}
+    if !deb_safe_name(name,directory,control) {return .None}
+    let .Some(size)=octal(hdr[124u64..136u64]) else {return .None}
+    let .Some(mode)=octal(hdr[100u64..108u64]) else {return .None}
+    let .Some(uid)=octal(hdr[108u64..116u64]) else {return .None}
+    let .Some(gid)=octal(hdr[116u64..124u64]) else {return .None}
+    if uid!=0u64 || gid!=0u64 || mode>511u64 || size>MAX_ASSET || ((directory || link) && size!=0u64) {return .None}
+    if link {
+        let .Some(target)=header_text(hdr[157u64..257u64]) else {return .None}
+        if control || !((name=="./usr/bin/hemato-browser" && target=="../../opt/hemato-browser/run-browser.sh") || (name=="./usr/bin/hemato-headless" && target=="../../opt/hemato-browser/bin/hemato-headless")) {return .None}
+    } else {
+        if (mode&18u64)!=0u64 || !all_zero(hdr[157u64..257u64]) {return .None}
+        if name=="./usr/bin/hemato-browser" || name=="./usr/bin/hemato-headless" {return .None}
+    }
+    let padded=((size+511u64)/512u64)*512u64
+    let offset=at+512u64
+    if padded>data.len-offset || !all_zero(data[offset+size..offset+padded]) {return .None}
+    let path=if directory {name[0u64..name.len()-1u64].clone()} else {name}
+    .Some(DebTarEntry{name:path,offset:offset,size:size,kind:kind})
+}
+
+fn deb_tar_entries(data:[u8],control:bool)->Option<Vec<DebTarEntry>> {
+    if data.len<1024u64 || data.len>MAX_UNPACKED || data.len%512u64!=0u64 {return .None}
+    let entries:Vec<DebTarEntry>=[]
+    let at=0u64
+    while data.len-at>=512u64 {
+        if all_zero(data[at..at+512u64]) {
+            if data.len-at<1024u64 || !all_zero(data[at..data.len]) || entries.len()==0u64 {return .None}
+            return .Some(entries)
+        }
+        if entries.len()>=MAX_ENTRIES {return .None}
+        let .Some(e)=deb_tar_entry(data,at,control) else {return .None}
+        for prev in entries {
+            if e.name==prev.name || (prev.kind!=53u8 && e.name.starts_with("${prev.name}/")) || (e.kind!=53u8 && prev.name.starts_with("${e.name}/")) {return .None}
+        }
+        at=e.offset+((e.size+511u64)/512u64)*512u64
+        entries.push(e)
+    }
+    .None
+}
+
+fn deb_tar_text(data:[u8],entries:Vec<DebTarEntry>,path:str)->Option<str> {
+    for e in entries {
+        if e.name==path && (e.kind==48u8 || e.kind==0u8) && e.size<=128u64 {return try std.text.from_utf8_slice(data[e.offset..e.offset+e.size])}
+    }
+    .None
+}
+
+fn deb_payload_valid(raw:[u8],tag:str,commit:str)->bool {
+    let .Some(entries)=deb_tar_entries(raw,false) else {return false}
+    if deb_tar_text(raw,entries,"./opt/hemato-browser/INSTALLER_VERSION")!=.Some("$tag\n") ||
+        deb_tar_text(raw,entries,"./opt/hemato-browser/SOURCE_COMMIT")!=.Some("$commit\n") {return false}
+    let .Some(engine)=deb_tar_text(raw,entries,"./opt/hemato-browser/SOURCE_BLOODIUM_COMMIT") else {return false}
+    engine.len()==41u64 && engine.ends_with("\n") && hemato.updates.valid_hex(engine.trim(),40u64)
+}
+
+fn deb_control_valid(raw:[u8])->bool {
+    let .Some(entries)=deb_tar_entries(raw,true) else {return false}
+    for e in entries {if e.name=="./control" && (e.kind==48u8 || e.kind==0u8) && e.size>0u64 {return true}}
+    false
+}

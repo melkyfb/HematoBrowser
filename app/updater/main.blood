@@ -54,20 +54,24 @@ fn download(tag:str,name:str,stage:str,limit:u64)->bool needs {std.sys.Process,s
     n>0u64 && n<=limit
 }
 
-fn checksum_digest(record:str)->Option<str> {
-    if record.len()!=64u64+2u64+hemato.updates.ARCHIVE_NAME.len()+1u64 {return .None}
+fn checksum_digest_for(record:str,name:str)->Option<str> {
+    if record.len()!=64u64+2u64+name.len()+1u64 {return .None}
     let hash=record[0u64..64u64].clone()
-    if !hemato.updates.valid_hex(hash,64u64) || record!="$hash  ${hemato.updates.ARCHIVE_NAME}\n" {return .None}
+    if !hemato.updates.valid_hex(hash,64u64) || record!="$hash  $name\n" {return .None}
     .Some(hash)
 }
 
-fn checksum_matches(stage:str)->bool needs {std.sys.Fs,std.sys.Process,std.sys.Clock} {
-    let record=try {std.sys.Fs.read_text("$stage/${hemato.updates.DIGEST_NAME}")?} catch {_=>return false}
-    let .Some(expected)=checksum_digest(record) else {return false}
-    let path="$stage/${hemato.updates.ARCHIVE_NAME}"
+fn checksum_digest(record:str)->Option<str> {checksum_digest_for(record,hemato.updates.ARCHIVE_NAME)}
+
+fn checksum_matches_for(stage:str,name:str,digest:str)->bool needs {std.sys.Fs,std.sys.Process,std.sys.Clock} {
+    let record=try {std.sys.Fs.read_text("$stage/$digest")?} catch {_=>return false}
+    let .Some(expected)=checksum_digest_for(record,name) else {return false}
+    let path="$stage/$name"
     let .Some(actual)=tool("/usr/bin/sha256sum",["--",path.clone()],8192u64,10000000000u64) else {return false}
     actual=="$expected  $path\n"
 }
+
+fn checksum_matches(stage:str)->bool needs {std.sys.Fs,std.sys.Process,std.sys.Clock} {checksum_matches_for(stage,hemato.updates.ARCHIVE_NAME,hemato.updates.DIGEST_NAME)}
 
 // GitHub CLI 2.102 fixed case-insensitive source-ref attestation matching.
 // Never bootstrap executable trust from a verifier supplied by the release.
@@ -88,16 +92,18 @@ fn attestation_ids(raw:str)->bool {
     true
 }
 
-fn provenance_ok(stage:str,tag:str,commit:str)->bool needs {std.sys.Process,std.sys.Clock} {
+fn provenance_for(stage:str,tag:str,commit:str,name:str)->bool needs {std.sys.Process,std.sys.Clock} {
     let cmd=std.sys.command("/usr/bin/gh")
     cmd.cwd=stage.clone()
-    cmd.args=["attestation","verify","$stage/${hemato.updates.ARCHIVE_NAME}","--repo","melkyfb/HematoBrowser","--bundle","$stage/${hemato.updates.BUNDLE_NAME}","--signer-workflow","melkyfb/HematoBrowser/.github/workflows/distributions.yml","--source-ref","refs/tags/$tag","--source-digest",commit.clone(),"--deny-self-hosted-runners","--predicate-type","https://slsa.dev/provenance/v1","--format","json","--jq",".[].verificationResult.signature.certificate.sourceRepositoryIdentifier"]
+    cmd.args=["attestation","verify","$stage/$name","--repo","melkyfb/HematoBrowser","--bundle","$stage/${hemato.updates.BUNDLE_NAME}","--signer-workflow","melkyfb/HematoBrowser/.github/workflows/distributions.yml","--source-ref","refs/tags/$tag","--source-digest",commit.clone(),"--deny-self-hosted-runners","--predicate-type","https://slsa.dev/provenance/v1","--format","json","--jq",".[].verificationResult.signature.certificate.sourceRepositoryIdentifier"]
     // Isolate credential/config/cache paths. Never use GH_TOKEN, a browser
     // cookie, inherited user proxy, or user GitHub CLI credentials.
     cmd.env=.Some(["HOME=$stage","GH_CONFIG_DIR=$stage","XDG_CONFIG_HOME=$stage","XDG_CACHE_HOME=$stage","GH_HOST=github.com","GH_PROMPT_DISABLED=1","GH_NO_UPDATE_NOTIFIER=1","NO_COLOR=1","LANG=C"])
     let .Some(result)=hemato.updates.capture_text(cmd,4096u64,30000000000u64) else {return false}
     attestation_ids(result)
 }
+
+fn provenance_ok(stage:str,tag:str,commit:str)->bool needs {std.sys.Process,std.sys.Clock} {provenance_for(stage,tag,commit,hemato.updates.ARCHIVE_NAME)}
 
 fn stage_candidate(installed:str,stage:str)->u8 needs {std.sys.Stdio,std.sys.Process,std.sys.Clock,std.sys.Fs} {
     if hemato.updates.version_rank(installed).is_none() || !is_stage(stage) {
@@ -144,6 +150,10 @@ fn stage_candidate(installed:str,stage:str)->u8 needs {std.sys.Stdio,std.sys.Pro
 
 pub fn main()->u8 needs {std.sys.Stdio,std.sys.Env,std.sys.Process,std.sys.Clock,std.sys.Fs} {
     let args=std.os.args()
+    if args.len()==1u64 && args[0u64]=="--install-deb-stdin" {return provide {DebInput} {install_deb_stdin()}}
+    if tool("/usr/bin/id",["-u"],64u64,1000000000u64)==.Some("0\n") {return 2u8}
+    if args.len()==4u64 && args[0u64]=="--inspect-deb" {return if deb_contents_valid(args[1u64],args[2u64],args[3u64]) {0u8} else {1u8}}
+    if args.len()==2u64 && args[0u64]=="--deb-update" {return deb_update(args[1u64])}
     if args.len()==3u64 && args[0u64]=="--stage" {return stage_candidate(args[1u64],args[2u64])}
     if args.len()==4u64 && args[0u64]=="--inspect-tar" {
         // Diagnostic-only preflight for fixture tests; NEVER extract or run.

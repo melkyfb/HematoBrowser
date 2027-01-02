@@ -24,7 +24,7 @@ jobs:
           submodules: recursive
           persist-credentials: false
       - name: Install native build and GUI-test dependencies
-        run: sudo apt-get update && sudo apt-get install -y clang lld libx11-dev xvfb xauth x11-utils rpm cpio desktop-file-utils binutils
+        run: sudo apt-get update && sudo apt-get install -y clang lld libx11-dev xvfb xauth x11-utils rpm cpio desktop-file-utils binutils bubblewrap
       - name: Download and verify pinned Blood toolchain
         shell: bash
         run: |
