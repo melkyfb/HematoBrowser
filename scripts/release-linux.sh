@@ -11,6 +11,7 @@ mkdir -p "$bundle/bin"
 export BLOOD_JOBS="${BLOOD_JOBS:-2}"
 export BLOOD_DB="${BLOOD_DB:-$work/db}"
 python3 -B tests/submodule_layout_test.py
+python3 -B tests/build_changes_test.py
 blood --version | grep -F 'blood 0.0.28 '
 blood check --offline
 blood test --offline
@@ -35,7 +36,11 @@ fi
 cp -a vendor/bloodium/examples "$bundle/examples"
 cp examples/embedded-local.html "$bundle/examples/embedded-local.html"
 cp docs/RELEASES.md "$bundle/RELEASES.md"
-python3 -B scripts/build-changes.py "$bundle/RELEASE_CHANGES"
+change_args=()
+if [[ ${GITHUB_REF_TYPE:-} == tag ]]; then
+    change_args+=(--require-complete-history --release-tag "${GITHUB_REF_NAME:?missing tag}")
+fi
+python3 -B scripts/build-changes.py "$bundle/RELEASE_CHANGES" "${change_args[@]}"
 cp -a vendor/bloodium/docs/licenses "$bundle/licenses"
 # Tagged release archives and all derived installers share the exact tag.
 if [[ ${GITHUB_REF_TYPE:-} == tag ]]; then
