@@ -1,0 +1,153 @@
+namespace app.updater
+
+const ARCHIVE_ROOT:str="hemato-browser-linux-x86_64"
+const MAX_UNPACKED:u64=134217728u64
+const MAX_ENTRIES:u64=256u64
+
+fn safe_member(path:str)->bool {
+    if path.len()>100u64 || !path.starts_with("$ARCHIVE_ROOT/") {return false}
+    if path=="$ARCHIVE_ROOT/" {return true}
+    let value=if path.ends_with("/") {path[0u64..path.len()-1u64].clone()} else {path.clone()}
+    for component in value.split("/") {
+        if component=="" || component=="." || component==".." {return false}
+        for c in std.bytes.of_str(component) {
+            if !(c>=48u8 && c<=57u8) && !(c>=65u8 && c<=90u8) && !(c>=97u8 && c<=122u8) && c!=45u8 && c!=95u8 && c!=46u8 {return false}
+        }
+    }
+    true
+}
+
+struct ArchiveEntry {name:str,offset:u64,size:u64,directory:bool,executable:bool}
+
+fn all_zero(raw:[u8])->bool {
+    for b in raw {if b!=0u8 {return false}}
+    true
+}
+
+fn octal(raw:[u8])->Option<u64> {
+    let value=0u64
+    let digits=0u64
+    let ended=false
+    for c in raw {
+        if c==0u8 || c==32u8 {
+            if digits>0u64 {ended=true}
+        } else {
+            if ended || c<48u8 || c>55u8 || digits>=11u64 {return .None}
+            value=value*8u64+(c-48u8).to_u64()
+            digits+=1u64
+        }
+    }
+    if digits==0u64 {.None} else {.Some(value)}
+}
+
+fn header_text(raw:[u8])->Option<str> {
+    let end=0u64
+    while end<raw.len && raw[end]!=0u8 {end+=1u64}
+    if !all_zero(raw[end..raw.len]) {return .None}
+    try std.text.from_utf8_slice(raw[0u64..end])
+}
+
+fn tar_entry(data:[u8],at:u64)->Option<ArchiveEntry> {
+    if data.len-at<512u64 {return .None}
+    let hdr=data[at..at+512u64]
+    if hdr[257u64]!=117u8 || hdr[258u64]!=115u8 || hdr[259u64]!=116u8 || hdr[260u64]!=97u8 || hdr[261u64]!=114u8 {return .None}
+    // The output schema uses short names and regular files/directories only;
+    // never interpret PAX, GNU long names, sparse files, links or device IDs.
+    if !all_zero(hdr[157u64..257u64]) || !all_zero(hdr[345u64..500u64]) {return .None}
+    let .Some(expected)=octal(hdr[148u64..156u64]) else {return .None}
+    let sum=0u64
+    for i in 0u64..512u64 {sum+=if i>=148u64 && i<156u64 {32u64} else {hdr[i].to_u64()}}
+    if sum!=expected {return .None}
+    let .Some(name)=header_text(hdr[0u64..100u64]) else {return .None}
+    if !safe_member(name) {return .None}
+    let directory=hdr[156u64]==53u8
+    if !directory && hdr[156u64]!=48u8 && hdr[156u64]!=0u8 {return .None}
+    if directory!=name.ends_with("/") {return .None}
+    let .Some(size)=octal(hdr[124u64..136u64]) else {return .None}
+    let .Some(mode)=octal(hdr[100u64..108u64]) else {return .None}
+    if mode>511u64 || size>67108864u64 || (directory && size!=0u64) {return .None}
+    let padded=((size+511u64)/512u64)*512u64
+    let offset=at+512u64
+    if padded>data.len-offset || !all_zero(data[offset+size..offset+padded]) {return .None}
+    let canonical=if directory {name[0u64..name.len()-1u64].clone()} else {name}
+    .Some(ArchiveEntry{name:canonical,offset:offset,size:size,directory:directory,executable:(mode&73u64)!=0u64})
+}
+
+// Preflight all members and their path relationships before writing anything.
+fn archive_entries(data:[u8])->Option<Vec<ArchiveEntry>> {
+    if data.len<1024u64 || data.len>MAX_UNPACKED || data.len%512u64!=0u64 {return .None}
+    let entries:Vec<ArchiveEntry>=[]
+    let at=0u64
+    while data.len-at>=512u64 {
+        if all_zero(data[at..at+512u64]) {
+            if data.len-at<1024u64 || !all_zero(data[at..data.len]) || entries.len()==0u64 {return .None}
+            return .Some(entries)
+        }
+        if entries.len()>=MAX_ENTRIES {return .None}
+        let .Some(e)=tar_entry(data,at) else {return .None}
+        for prev in entries {
+            if e.name==prev.name || (!prev.directory && e.name.starts_with("${prev.name}/")) || (!e.directory && prev.name.starts_with("${e.name}/")) {return .None}
+        }
+        at=e.offset+((e.size+511u64)/512u64)*512u64
+        entries.push(e)
+    }
+    .None
+}
+
+fn entry_text(data:[u8],entries:Vec<ArchiveEntry>,name:str)->Option<str> {
+    for e in entries {
+        if e.name=="$ARCHIVE_ROOT/$name" && !e.directory && e.size<=128u64 {return try std.text.from_utf8_slice(data[e.offset..e.offset+e.size])}
+    }
+    .None
+}
+
+fn required_archive(data:[u8],entries:Vec<ArchiveEntry>,tag:str,commit:str)->bool {
+    if entry_text(data,entries,"INSTALLER_VERSION")!=.Some("$tag\n") || entry_text(data,entries,"SOURCE_COMMIT")!=.Some("$commit\n") {return false}
+    let .Some(engine)=entry_text(data,entries,"SOURCE_BLOODIUM_COMMIT") else {return false}
+    if !engine.ends_with("\n") || !hemato.updates.valid_hex(engine[0u64..engine.len()-1u64].clone(),40u64) {return false}
+    let required:Vec<str>=["run-browser.sh","bin/hemato-browser","bin/hemato-headless","bin/hemato-session-renderer","bin/hemato-network","bin/hemato-updater"]
+    for name in required {
+        let found=false
+        for e in entries {if e.name=="$ARCHIVE_ROOT/$name" && !e.directory && e.executable && e.size>0u64 {found=true}}
+        if !found {return false}
+    }
+    true
+}
+
+fn chmod_private(path:str,executable:bool)->bool needs {std.sys.Process,std.sys.Clock} {
+    let cmd=std.sys.command("/usr/bin/chmod")
+    cmd.args=[if executable {"700"} else {"600"},"--",path.clone()]
+    cmd.env=.Some([])
+    hemato.updates.capture(cmd,1024u64,1000000000u64).is_some()
+}
+
+fn extract_verified(data:[u8],entries:Vec<ArchiveEntry>,stage:str)->bool needs {std.sys.Fs,std.sys.Process,std.sys.Clock} {
+    let base="$stage/$ARCHIVE_ROOT"
+    if (try {std.sys.Fs.exists(base)?} catch {_=>return false}) {return false}
+    for e in entries {
+        let path="$stage/${e.name}"
+        if e.directory {
+            if (try std.sys.Fs.make_dir_all(path)).is_err() || !chmod_private(path,true) {return false}
+        } else {
+            let parent=try {std.path.parent(path)?} catch {_=>return false}
+            if (try std.sys.Fs.make_dir_all(parent)).is_err() {return false}
+            if (try {std.sys.Fs.exists(path)?} catch {_=>return false}) {return false}
+            if (try std.sys.Fs.write(path,data[e.offset..e.offset+e.size].to_vec())).is_err() {return false}
+            // Ignore archive ownership and permission bits; only executable
+            // flag contributes to restrictive per-user permissions.
+            if !chmod_private(path,e.executable) {return false}
+        }
+    }
+    true
+}
+
+
+test "portable archive rejects paths outside its one root and traversal" {
+    assert safe_member("hemato-browser-linux-x86_64/bin/hemato-browser")
+    assert safe_member("hemato-browser-linux-x86_64/")
+    assert !safe_member("/etc/passwd")
+    assert !safe_member("hemato-browser-linux-x86_64/../escape")
+    assert !safe_member("hemato-browser-linux-x86_64/bin//evil")
+    assert !safe_member("hemato-browser-linux-x86_64x/bin/evil")
+    assert !safe_member("hemato-browser-linux-x86_64/bin/evil\nname")
+}

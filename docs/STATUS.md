@@ -649,3 +649,15 @@ The X11 trusted-local host adopts the engine's independent old-input and replace
 An old-input completion may update only the still-current view before replacement. Candidate validation first retires the old input renderer; the host consumes the exactly-once StaleFrame notification separately, clears old queued wheel and in-flight intent, commits the new correlated token and reflows the current window. The presentation fence resolves only after any no-op/reflow intents, before accepting new positional clicks. Unexpected supersession outcomes fail closed rather than displaying old pixels. An invalid or cancelled candidate leaves the pending old input and queue intact; an invalid old input marks its renderer Lost but keeps any candidate owned and able to commit. Escape prioritizes cancellation of the candidate; Shift+Escape independently targets old input. Close consumes the session and reaps both owned workers. No action replay, arbitrary URL access, remote scripts, credentials, new capability, persistent BEF tabs or general asynchronous public-browser rendering is introduced.
 
 The native trusted gated-renderer regression verifies both completion orders, stale wheel discard, fresh-generation first click, malformed candidate and malformed old-input independence, Escape/Shift+Escape cancellation, and close cleanup. Previous real-document native reload/scroll/resize, queue and history/update tests remain part of the release gate.
+
+## Authenticated portable update activation
+
+Linux managed BIN installs can opt in from the native Update panel or
+launcher. On the next launch the native host updater discovers the newest
+same-channel release, binds the exact GitHub repository ID, release workflow,
+tag and commit through verified Sigstore build provenance, checks SHA-256,
+preflights and extracts a bounded private tar tree, and smoke-tests the
+candidate. The launcher atomically commits one active/previous/highest state,
+retains the prior version and supports explicit rollback. Historical unsigned
+releases, obsolete GitHub CLI, and package-manager installs fail closed for
+automatic installation. See [UPDATES.md](UPDATES.md).

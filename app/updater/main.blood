@@ -1,0 +1,180 @@
+/// A standalone trusted update worker. Its only executable output is a
+/// verified, private staged tree; the installed portable launcher owns
+/// version switching. No web content can invoke this program.
+namespace app.updater
+
+const MAX_ASSET:u64=67108864u64
+const REPO_ID:str="1519974709"
+
+fn tool(program:str,args:Vec<str>,limit:u64,timeout:u64)->Option<str> needs {std.sys.Process,std.sys.Clock} {
+    let cmd=std.sys.command(program)
+    cmd.args=args.clone()
+    cmd.env=.Some([])
+    hemato.updates.capture_text(cmd,limit,timeout)
+}
+
+fn is_stage(stage:str)->bool needs {std.sys.Process,std.sys.Clock,std.sys.Fs} {
+    if !stage.starts_with("/") || stage.len()>4096u64 {return false}
+    for c in std.bytes.of_str(stage) {if c<32u8 {return false}}
+    let .Some(real)=tool("/usr/bin/realpath",["-e","--",stage.clone()],8192u64,1000000000u64) else {return false}
+    if real!="$stage\n" {return false}
+    let .Some(uid)=tool("/usr/bin/id",["-u"],64u64,1000000000u64) else {return false}
+    if uid=="0\n" {return false}
+    let .Some(info)=tool("/usr/bin/stat",["--format=%u:%a:%F","--",stage.clone()],256u64,1000000000u64) else {return false}
+    if info!="${uid.trim()}:700:directory\n" {return false}
+    let entries=try {std.sys.Fs.list(stage)?} catch {_=>return false}
+    entries.len()==0u64
+}
+
+fn redirect_allowed(url:str)->bool {
+    if url.len()>8192u64 || !url.starts_with("https://release-assets.githubusercontent.com/") {return false}
+    for b in std.bytes.of_str(url) {if b<=32u8 || b>=127u8 || b==92u8 {return false}}
+    true
+}
+
+fn download_once(url:str,path:str,limit:u64)->Option<str> needs {std.sys.Process,std.sys.Clock} {
+    let args:Vec<str>=["--disable","--silent","--show-error","--fail","--proto","=https","--max-redirs","0","--noproxy","*","--connect-timeout","4","--max-time","30","--max-filesize","$limit","--output",path.clone(),"--write-out","%{http_code}\n%{redirect_url}",url.clone()]
+    tool("/usr/bin/curl",args,8196u64,35000000000u64)
+}
+
+fn download(tag:str,name:str,stage:str,limit:u64)->bool needs {std.sys.Process,std.sys.Clock,std.sys.Fs} {
+    let .Some(url)=hemato.updates.asset_url(tag,name) else {return false}
+    let path="$stage/$name"
+    if (try {std.sys.Fs.exists(path)?} catch {_=>return false}) {return false}
+    let .Some(reply)=download_once(url,path,limit) else {return false}
+    if reply!="200\n" {
+        if !reply.starts_with("302\n") {return false}
+        let next=reply[4u64..reply.len()].clone()
+        if !redirect_allowed(next) {return false}
+        // Follow exactly one GitHub asset CDN redirect, not an arbitrary URL.
+        if download_once(next,path,limit)!=.Some("200\n") {return false}
+    }
+    let .Some(size)=tool("/usr/bin/stat",["--format=%s","--",path],64u64,1000000000u64) else {return false}
+    let n=try {std.num.parse_u64(size.trim())?} catch {_=>return false}
+    n>0u64 && n<=limit
+}
+
+fn checksum_digest(record:str)->Option<str> {
+    if record.len()!=64u64+2u64+hemato.updates.ARCHIVE_NAME.len()+1u64 {return .None}
+    let hash=record[0u64..64u64].clone()
+    if !hemato.updates.valid_hex(hash,64u64) || record!="$hash  ${hemato.updates.ARCHIVE_NAME}\n" {return .None}
+    .Some(hash)
+}
+
+fn checksum_matches(stage:str)->bool needs {std.sys.Fs,std.sys.Process,std.sys.Clock} {
+    let record=try {std.sys.Fs.read_text("$stage/${hemato.updates.DIGEST_NAME}")?} catch {_=>return false}
+    let .Some(expected)=checksum_digest(record) else {return false}
+    let path="$stage/${hemato.updates.ARCHIVE_NAME}"
+    let .Some(actual)=tool("/usr/bin/sha256sum",["--",path.clone()],8192u64,10000000000u64) else {return false}
+    actual=="$expected  $path\n"
+}
+
+// GitHub CLI 2.102 fixed case-insensitive source-ref attestation matching.
+// Never bootstrap executable trust from a verifier supplied by the release.
+fn verifier_version(raw:str)->bool {
+    let parts=raw.split(" ")
+    if parts.len()<3u64 || parts[0u64]!="gh" || parts[1u64]!="version" {return false}
+    let ver=parts[2u64].split(".")
+    if ver.len()!=3u64 || ver[0u64]!="2" {return false}
+    let minor=try {std.num.parse_u64(ver[1u64])?} catch {_=>return false}
+    let patch=try {std.num.parse_u64(ver[2u64])?} catch {_=>return false}
+    ver[1u64]=="$minor" && ver[2u64]=="$patch" && minor>=102u64
+}
+
+fn attestation_ids(raw:str)->bool {
+    let lines=raw.trim().lines()
+    if lines.len()==0u64 || lines.len()>10u64 {return false}
+    for id in lines {if id!=REPO_ID {return false}}
+    true
+}
+
+fn provenance_ok(stage:str,tag:str,commit:str)->bool needs {std.sys.Process,std.sys.Clock} {
+    let cmd=std.sys.command("/usr/bin/gh")
+    cmd.cwd=stage.clone()
+    cmd.args=["attestation","verify","$stage/${hemato.updates.ARCHIVE_NAME}","--repo","melkyfb/HematoBrowser","--bundle","$stage/${hemato.updates.BUNDLE_NAME}","--signer-workflow","melkyfb/HematoBrowser/.github/workflows/distributions.yml","--source-ref","refs/tags/$tag","--source-digest",commit.clone(),"--deny-self-hosted-runners","--predicate-type","https://slsa.dev/provenance/v1","--format","json","--jq",".[].verificationResult.signature.certificate.sourceRepositoryIdentifier"]
+    // Isolate credential/config/cache paths. Never use GH_TOKEN, a browser
+    // cookie, inherited user proxy, or user GitHub CLI credentials.
+    cmd.env=.Some(["HOME=$stage","GH_CONFIG_DIR=$stage","XDG_CONFIG_HOME=$stage","XDG_CACHE_HOME=$stage","GH_HOST=github.com","GH_PROMPT_DISABLED=1","GH_NO_UPDATE_NOTIFIER=1","NO_COLOR=1","LANG=C"])
+    let .Some(result)=hemato.updates.capture_text(cmd,4096u64,30000000000u64) else {return false}
+    attestation_ids(result)
+}
+
+fn stage_candidate(installed:str,stage:str)->u8 needs {std.sys.Stdio,std.sys.Process,std.sys.Clock,std.sys.Fs} {
+    if hemato.updates.version_rank(installed).is_none() || !is_stage(stage) {
+        std.sys.Stdio.eprintln("Updater requires an exact installed version and empty private user-owned stage")
+        return 2u8
+    }
+    let .Some(raw)=hemato.updates.release_metadata() else {std.sys.Stdio.eprintln("Update metadata unavailable");return 12u8}
+    let .Some(tag)=hemato.updates.newest_release(installed,raw) else {return 10u8}
+    if !hemato.updates.has_attestation(raw,tag) {
+        std.sys.Stdio.eprintln("Newest release has no provenance bundle; refusing automatic installation")
+        return 11u8
+    }
+    let .Some(ver)=tool("/usr/bin/gh",["--version"],4096u64,2000000000u64) else {std.sys.Stdio.eprintln("Install GitHub CLI 2.102 or newer from a trusted package source");return 12u8}
+    if !verifier_version(ver) {std.sys.Stdio.eprintln("GitHub CLI 2.102 or newer required for provenance verification");return 12u8}
+    let .Some(commit)=hemato.updates.release_commit(tag) else {std.sys.Stdio.eprintln("Release tag commit unavailable");return 12u8}
+    if !download(tag,hemato.updates.DIGEST_NAME,stage,512u64) || !download(tag,hemato.updates.BUNDLE_NAME,stage,4194304u64) || !download(tag,hemato.updates.ARCHIVE_NAME,stage,MAX_ASSET) {
+        std.sys.Stdio.eprintln("Update asset download rejected")
+        return 12u8
+    }
+    if !checksum_matches(stage) || !provenance_ok(stage,tag,commit) {
+        std.sys.Stdio.eprintln("Update failed integrity or publisher provenance verification")
+        return 12u8
+    }
+    let cmd=std.sys.command("/usr/bin/gzip")
+    cmd.args=["-dc","--","$stage/${hemato.updates.ARCHIVE_NAME}"]
+    cmd.env=.Some([])
+    let .Some(unpacked)=hemato.updates.capture(cmd,MAX_UNPACKED,20000000000u64) else {std.sys.Stdio.eprintln("Update archive exceeds decompression bound or is damaged");return 12u8}
+    let .Some(entries)=archive_entries(unpacked.view_of()) else {std.sys.Stdio.eprintln("Update archive member validation failed");return 12u8}
+    if !required_archive(unpacked.view_of(),entries,tag,commit) || !extract_verified(unpacked.view_of(),entries,stage) {
+        std.sys.Stdio.eprintln("Update payload version, commit, layout or extraction rejected")
+        return 12u8
+    }
+    // Only now execute the authenticated new headless worker against its
+    // bundled synthetic fixture, never a user page or credential.
+    let root="$stage/$ARCHIVE_ROOT"
+    let smoke=tool("$root/bin/hemato-headless",["--no-js","--dump-dom","$root/examples/hello.html"],65536u64,5000000000u64)
+    if smoke.is_none() || (smoke??"").len()==0u64 {
+        std.sys.Stdio.eprintln("Authenticated candidate failed local smoke test; keep current installation")
+        return 12u8
+    }
+    let _=try std.sys.Stdio.write_out(std.bytes.of_str("$tag\n"))
+    0u8
+}
+
+pub fn main()->u8 needs {std.sys.Stdio,std.sys.Env,std.sys.Process,std.sys.Clock,std.sys.Fs} {
+    let args=std.os.args()
+    if args.len()==3u64 && args[0u64]=="--stage" {return stage_candidate(args[1u64],args[2u64])}
+    if args.len()==4u64 && args[0u64]=="--inspect-tar" {
+        // Diagnostic-only preflight for fixture tests; NEVER extract or run.
+        let cmd=std.sys.command("/usr/bin/gzip")
+        cmd.args=["-dc","--",args[1u64].clone()]
+        cmd.env=.Some([])
+        let .Some(raw)=hemato.updates.capture(cmd,MAX_UNPACKED,20000000000u64) else {return 1u8}
+        let .Some(entries)=archive_entries(raw.view_of()) else {return 1u8}
+        return if required_archive(raw.view_of(),entries,args[2u64],args[3u64]) {0u8} else {1u8}
+    }
+    std.sys.Stdio.eprintln("Usage: hemato-updater --stage INSTALLED_VERSION EMPTY_PRIVATE_STAGE")
+    2u8
+}
+
+test "release assets allow only exact HTTPS GitHub CDN redirects" {
+    assert redirect_allowed("https://release-assets.githubusercontent.com/path?token=abc")
+    assert !redirect_allowed("https://release-assets.githubusercontent.com.evil.test/path")
+    assert !redirect_allowed("https://attacker.example/path")
+    assert !redirect_allowed("http://release-assets.githubusercontent.com/path")
+    assert !redirect_allowed("https://release-assets.githubusercontent.com/path\n--output")
+}
+
+test "checksum companion and trusted verifier policy reject ambiguous input" {
+    let hash="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    assert checksum_digest("$hash  ${hemato.updates.ARCHIVE_NAME}\n")==.Some(hash.clone())
+    assert checksum_digest("$hash  ../malicious\n").is_none()
+    assert checksum_digest("$hash  ${hemato.updates.ARCHIVE_NAME}\n$hash").is_none()
+    assert verifier_version("gh version 2.102.0 (date)\n")
+    assert !verifier_version("gh version 2.101.0 (date)\n")
+    assert !verifier_version("gh version 2.102.0-rc (date)\n")
+    assert attestation_ids("$REPO_ID\n")
+    assert !attestation_ids("$REPO_ID\n123\n")
+    assert !attestation_ids("")
+}

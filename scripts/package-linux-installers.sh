@@ -53,7 +53,7 @@ Section: web
 Priority: optional
 Architecture: amd64
 Maintainer: HematoBrowser contributors
-Depends: bash, coreutils, curl, ca-certificates, libc6 (>= $glibc), libx11-6
+Depends: bash, coreutils, curl, ca-certificates, gzip, util-linux, libc6 (>= $glibc), libx11-6
 Homepage: https://github.com/melkyfb/HematoBrowser
 Description: Bloodium experimental browser laboratory
  Native X11/XWayland browser and headless rendering engine.
@@ -73,7 +73,7 @@ Summary: Bloodium experimental browser laboratory
 License: License not declared (laboratory distribution)
 URL: https://github.com/melkyfb/HematoBrowser
 BuildArch: x86_64
-Requires: bash, coreutils, curl, ca-certificates
+Requires: bash, coreutils, curl, ca-certificates, gzip, util-linux
 %global _rpmformat 4
 %global _build_id_links none
 %global __os_install_post %{nil}

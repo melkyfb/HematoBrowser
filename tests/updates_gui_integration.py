@@ -33,8 +33,12 @@ color=f'#{{0x234500+count:06x}}'
 sys.stdout.write(json.dumps({{'url':url,'html':'<style>html,body{{background:'+color+';margin:0}}</style><p>Address editing fixture</p>','status':200,'redirects':0}},separators=(',',':')))
 """)
     worker.chmod(0o700)
+    controls=Path(tmp)/'controls'
+    launcher=Path(tmp)/'run-browser.sh'
+    launcher.write_text(f"#!/bin/bash\nprintf '%s\\n' \"$1\" >> {str(controls)!r}\n")
+    launcher.chmod(0o700)
     p = subprocess.Popen([str(browser), '--experimental-web-ui', str(renderer), str(worker)],
-                         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env={**os.environ,"HEMATO_INSTALLED_VERSION":""})
+                         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env={**os.environ,"HEMATO_INSTALLED_VERSION":"","HEMATO_PORTABLE_LAUNCHER":str(launcher)})
     try:
         def until(predicate, message, seconds=5):
             deadline = time.monotonic() + seconds
@@ -100,6 +104,11 @@ sys.stdout.write(json.dumps({{'url':url,'html':'<style>html,body{{background:'+c
         event(4,4,650,95,1)
         until(lambda: pixel(12,112)==0x202b38,'update notice not painted')
         assert calls()==[]
+        until(lambda: pixel(22,200)==0x33495d,'portable opt-in button not painted')
+        event(4,4,40,205,1)
+        until(lambda: controls.exists() and controls.read_text().splitlines()==['--enable-auto-update'],'enable did not reach trusted launcher')
+        event(4,4,180,205,1)
+        until(lambda: controls.read_text().splitlines()==['--enable-auto-update','--disable-auto-update'],'disable did not reach trusted launcher')
         event(4,4,20,125,1)
         until(lambda: pixel(12,112)==0x1d3557,'notice did not dismiss')
         key(ord('u'),5)
@@ -107,7 +116,7 @@ sys.stdout.write(json.dumps({{'url':url,'html':'<style>html,body{{background:'+c
         key(0xff1b)
         until(lambda: pixel(12,112)==0x1d3557,'Escape did not dismiss notice')
         assert calls()==[]
-        print('ok - native Update button and shortcut show isolated manual-install notice')
+        print('ok - native Update button, shortcut, and explicit portable opt-in controls use the trusted local launcher')
         x.XCloseDisplay(d)
     finally:
         p.terminate()
