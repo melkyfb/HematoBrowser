@@ -12,9 +12,9 @@ Scope: trusted local/loopback laboratory plus explicit static public HTTPS CLI e
 | JS | AST tree-walking subset, functions, closures, arrays, DOM queries and listeners; step/depth budgets | ECMAScript grammar/semantics, bytecode, GC, real timers/jobs, Promise, modules, Test262 |
 | Wasm | None | Decoder, validator, interpreter, isolated memory and tests |
 | Network | HTTP/1.1 GET, strict framing, 32 KiB headers, 16 MiB decompression cap, bounded loopback worker with five-second broker deadline and same-origin redirects; experimental HTTPS CLI using pinned unaudited Blood TLS 1.3, no remote JS | HTTP/2/3, full Fetch policies and streams, kernel network isolation, deadlines in legacy direct headless mode, cookies/cache |
-| Browser UI | X11/XWayland fixed 800×600 compatibility mode and opt-in bounded viewport reflow up to 1920×1200 with adaptive public chrome, separate navigation status, standard keyboard shortcuts, four bounded tabs with independent histories/snapshots, page clicks/scroll, experimental static HTTPS with cancellable acquisition and same-origin link/resource policy | Native Wayland, Windows interactive browsing beyond a trusted static preview, general URL navigation, persistent inactive tab renderers, async renderer, full CSS responsiveness, complete hit testing |
+| Browser UI | X11/XWayland fixed 800×600 compatibility mode and opt-in bounded viewport reflow up to 1920×1200 with adaptive public chrome, separate navigation status, standard keyboard shortcuts, four bounded tabs with independent histories/snapshots, eight process-local favorites, page clicks/scroll, experimental static HTTPS with cancellable acquisition and same-origin link/resource policy; separate trusted Windows static preview | Native Wayland, Windows interactive browsing beyond a trusted static preview, general URL navigation, persistent inactive tab renderers, async renderer, full CSS responsiveness, complete hit testing |
 | Security | Bounded one-shot broker/renderer IPC, trusted-lab mode, child deadline and mandatory Linux seccomp and per-process CPU/address-space/core limits with negative probes | Complete audited sandbox, Windows containment, persistent authenticated broker, origin enforcement, quotas, security policies, privacy, audited TLS |
-| Release | Linux X11 and Windows headless pre-alpha artifact CI; DEB/RPM/BIN and MSI/Burn EXE installer pipeline | Native distribution coverage, Windows GUI, dependency/SBOM audit, signed distribution and updates |
+| Release | Linux X11 and Windows headless pre-alpha artifact CI; DEB/RPM/BIN and MSI/Burn EXE installer pipeline; separately gated Windows preview ZIP | Native distribution coverage, complete Windows browser GUI, dependency/SBOM audit, signed distribution and updates |
 
 Direct use of `bloodium.render` retains explicit script opt-in and requires trusted, bounded input; it is not a policy-enforcing API. Only explicit static HTML HTTPS CLI experiments; no real credentials until the security gates are proven. The Python integration fixture executes only against loopback and does not form part of the browser runtime.
 
@@ -577,6 +577,11 @@ The opt-in X11 `--embedded-local-ui` entry point hosts one native Bloodium Embed
 
 The Linux distribution bundles a trusted local fixture and `run-embedded-demo.sh`, plus the upstream CLI embed example; native X11 tests exercise actual reflow, scroll, link refusal, child retirement and no-display exit. Existing standalone browser modes, Windows headless packaging and security boundaries are unchanged. No CEF ABI, production security or general web compatibility is claimed.
 
-### Windows native preview
+
+## Native bookmarks
+
+The browser host owns a bounded list of eight canonical committed pages, shared across tabs for the lifetime of the process. Ctrl+D or Save toggles membership; the saved state is independent of the current address draft or pending HTTPS destination. Ctrl+Shift+B or List opens a browser-owned overlay with selected row, keyboard navigation, pointer selection and Escape dismissal. A selection navigates through the existing validated local/HTTPS path and tab history. No persistence, sync, clipboard access, remote scripts, added network permissions or changes to Bloodium. The native X11 suite verifies exact mock worker requests, committed frame pixels, toggling, removing, reopening across tabs, pending navigation and narrow/short viewports.
+
+## Windows native preview
 
 Separate Win32 preview source uses direct Blood FFI and a bounded pure-engine RGBA fixture, with independent DIB conversion regressions. The Windows CI packaging gate builds and runs an actual HWND pixel/resize/close test before publishing a separate preview ZIP. Headless installers are unchanged; this is not a Windows renderer sandbox or public browser. See [Windows preview](WINDOWS_PREVIEW.md).
