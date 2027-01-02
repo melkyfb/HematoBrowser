@@ -47,3 +47,18 @@ About and Downloads states and Favorites delegation. The hosted Windows
 regression checks the exact versioned HWND title alongside raster painting,
 resize and close. These features do not relax existing pre-alpha
 restrictions, and are not an independent authentication of a local file.
+
+
+### Cross-release Linux activation
+
+The native browser snapshots the installed version, source and engine stamps,
+and three release-change lines at startup from exact sibling files beside the
+kernel-reported running executable (not the launcher location, working
+directory, or renderer). Reads are bounded, regular-file-only and reject
+symbolic links at the companion file. An invalid installed slot does not
+inherit unrelated launcher metadata. Development launches outside a stamped
+bundle retain the existing bounded environment-based preview. This also
+supports the already-distributed alpha.22 launcher, which exports only the
+installed version, after it activates a newer authenticated payload. Local
+metadata is informational; publisher authentication remains the updater's
+separate provenance gate.
