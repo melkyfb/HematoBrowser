@@ -12,6 +12,12 @@ bin="$out/hemato-browser-linux-x86_64.bin"
 bundle="$work/archive/hemato-browser-linux-x86_64"
 mkdir -p "$work/archive" "$work/deb" "$work/rpm" "$work/rpmdb"
 tar -xzf "$out/hemato-browser-linux-x86_64.tar.gz" -C "$work/archive"
+change_args=()
+if [[ ${GITHUB_REF_TYPE:-} == tag ]]; then
+    change_args+=(--require-complete-history --release-tag "${GITHUB_REF_NAME:?missing tag}")
+fi
+(cd "$root" && python3 -B scripts/build-changes.py "$work/expected-release-changes" "${change_args[@]}")
+cmp "$work/expected-release-changes" "$bundle/RELEASE_CHANGES"
 test "$(dpkg-deb -f "$deb" Architecture)" = amd64
 test "$(dpkg-deb -f "$deb" Version)" = "$(python3 "$root/scripts/installer-version.py" "$version" deb)"
 dpkg-deb -x "$deb" "$work/deb"
@@ -31,7 +37,7 @@ printf x >> "$work/corrupt.bin"
 if "$work/corrupt.bin" --install-dir "$work/corrupt"; then echo 'Accepted altered installer'; exit 1; fi
 test ! -e "$work/corrupt"
 for path in "$work/deb/opt/hemato-browser" "$work/rpm/opt/hemato-browser" "$target"; do
-    for file in SOURCE_COMMIT SOURCE_BLOODIUM_COMMIT RELEASES.md licenses/Liberation-OFL-1.1.txt bin/hemato-browser bin/hemato-updater bin/hemato-headless bin/hemato-session-renderer bin/hemato-network bin/hemato-embed-demo examples/embedded-local.html run-embedded-demo.sh; do
+    for file in SOURCE_COMMIT SOURCE_BLOODIUM_COMMIT RELEASES.md RELEASE_CHANGES licenses/Liberation-OFL-1.1.txt bin/hemato-browser bin/hemato-updater bin/hemato-headless bin/hemato-session-renderer bin/hemato-network bin/hemato-embed-demo examples/embedded-local.html run-embedded-demo.sh; do
         cmp "$bundle/$file" "$path/$file"
     done
     "$path/bin/hemato-headless" --dump-dom "$path/examples/hello.html" > "$work/dom"

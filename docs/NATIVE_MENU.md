@@ -11,7 +11,7 @@ rendered page. Clicking outside dismisses without forwarding that click.
   the currently displayed page; the existing keyboard and mouse picker
   controls remain available.
 - **About HematoBrowser** displays the locally installed version, source
-  revision, Bloodium revision, and up to three recent included commit
+  revision, Bloodium revision, and up to three meaningful included change
   subjects. These are build metadata, not a remote changelog query or a
   claim that the installed version is the newest available release.
   The existing separate Update control remains explicit.
@@ -19,8 +19,18 @@ rendered page. Clicking outside dismisses without forwarding that click.
 When launched via the packaged `run-browser.sh`, the title appends the
 validated release tag of the selected installation. Metadata is read only
 from that selected complete local version, including after managed BIN
-activation or rollback. The package builder records recent commit subjects
-from the exact checked-out source. A source/development binary launched
+activation or rollback. The tagged Linux package builder checks out complete
+Git history and verifies that the release tag names the build commit. It
+selects at most three newest meaningful subjects on the first-parent path
+since the nearest earlier reachable alpha tag (excluding tags on side
+branches). GitHub merge commits use their included PR titles; generic merges
+fall back to included non-merge side subjects. Direct commits use their
+original subject. Entries are sanitized to at most 180 printable ASCII
+characters; old changes are never added merely to fill unused rows.
+An identical-commit retag has no new subjects. Local non-tag shallow builds
+may use the genuine retained PR title; official tagged builds reject shallow
+history. The archive, DEB, RPM and BIN preserve the same metadata file.
+A source/development binary launched
 directly without metadata is unversioned; About marks unavailable fields.
 No page controls this metadata. The parser shares the existing updater's
 bounded MSI-compatible SemVer policy; moving it into a capability-free
