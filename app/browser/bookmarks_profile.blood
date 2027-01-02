@@ -88,7 +88,7 @@ fn checked_home_fd(home:str,uid:u32)->Option<i32> needs {ProfileIO} {
             let _=ProfileIO.close_fd(current);return .None
         }
         let next=provide {std.mem.Arena} {
-            let c=try {std.ffi.CStr.from_str(part)?} catch {_=>{let _=ProfileIO.close_fd(current);return .None}}
+            let .Ok(c)=try std.ffi.CStr.from_str(part) else {let _=ProfileIO.close_fd(current);return .None}
             ProfileIO.open_at(current,c,PROFILE_DIRECTORY_FLAGS,0u32)
         }
         let _=ProfileIO.close_fd(current)
@@ -185,7 +185,7 @@ fn read_profile_record(dir:i32,name:std.ffi.CStr,limit:u64,private_mode:bool)->O
     }
     let .Some(after)=profile_metadata(fd) else {return .None}
     if after!=meta || data.len()!=meta.size {return .None}
-    let raw=try {data.to_str()?} catch {_=>return .None}
+    let .Ok(raw)=try data.to_str() else {return .None}
     .Some(raw)
 }
 
@@ -236,7 +236,7 @@ fn write_bookmarks_profile(dir:i32,pages:[Page])->ProfileWrite needs {ProfileIO}
     let id=std.bytes.load_u64_le(nonce.view_of(),0u64)
     let name=".bookmarks-v1.tmp-$pid-$id"
     provide {std.mem.Arena} {
-        let c=try {std.ffi.CStr.from_str(name)?} catch {_=>return .Failed}
+        let .Ok(c)=try std.ffi.CStr.from_str(name) else {return .Failed}
         write_bookmarks_bytes(dir,c,std.bytes.of_str(raw))
     }
 }
