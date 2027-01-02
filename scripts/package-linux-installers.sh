@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Derive all installer formats from the same checksummed, verified native archive.
 set -euo pipefail
+umask 022
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 out=$(realpath -- "${1:?distribution directory required}")
 tag=${2:?version tag required}
@@ -59,6 +60,10 @@ Description: Bloodium experimental browser laboratory
  Native X11/XWayland browser and headless rendering engine.
  Pre-alpha; no credentials, untrusted browsing or production security claim.
 EOF
+# The privileged update preflight rejects group/world writable package
+# members. Normalize private build-worktree modes, preserving executable bits.
+chmod -R go-w "$deb"
+chmod 0755 "$deb/opt/hemato-browser" "$deb/opt/hemato-browser/bin" "$deb/opt/hemato-browser/bin/hemato-updater"
 dpkg-deb --root-owner-group --build "$deb" "$out/$prefix.deb"
 # RPM uses its native ELF dependency generator; never strip or modify the
 # prebuilt and tested executables, or generate extra build-ID symlinks.

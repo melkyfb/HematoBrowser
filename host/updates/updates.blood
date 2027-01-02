@@ -107,6 +107,8 @@ pub fn release_metadata()->Option<str> needs {std.sys.Process,std.sys.Clock} {
 
 pub const ARCHIVE_NAME:str="hemato-browser-linux-x86_64.tar.gz"
 pub const DIGEST_NAME:str="hemato-browser-linux-x86_64.tar.gz.sha256"
+pub const DEB_NAME:str="hemato-browser-linux-x86_64.deb"
+pub const DEB_DIGEST:str="hemato-browser-linux-x86_64.deb.sha256"
 pub const BUNDLE_NAME:str="hemato-browser-linux-x86_64.tar.gz.sigstore.json"
 
 pub fn valid_hex(raw:str,length:u64)->bool {
@@ -127,7 +129,7 @@ pub fn release_commit(tag:str)->Option<str> needs {std.sys.Process,std.sys.Clock
 }
 
 pub fn asset_url(tag:str,name:str)->Option<str> {
-    if version_rank(tag).is_none() || (name!=ARCHIVE_NAME && name!=DIGEST_NAME && name!=BUNDLE_NAME) {return .None}
+    if version_rank(tag).is_none() || (name!=ARCHIVE_NAME && name!=DIGEST_NAME && name!=BUNDLE_NAME && name!=DEB_NAME && name!=DEB_DIGEST) {return .None}
     .Some("$RELEASE_BASE/download/$tag/$name")
 }
 
@@ -147,6 +149,30 @@ pub fn has_attestation(raw:str,tag:str)->bool {
         }
     }
     n==1u64
+}
+
+/// The selected release must publish exactly the expected DEB, digest and
+/// existing provenance bundle. The actual DEB attestation is verified later.
+pub fn has_deb_assets(raw:str,tag:str)->bool {
+    let .Some(releases)=parse_releases(raw) else {return false}
+    let package=0u64
+    let digest=0u64
+    let bundle=0u64
+    for release in releases {
+        if release.tag_name!=tag || release.draft {continue}
+        for asset in release.assets {
+            if asset_url(tag,asset.name)!=.Some(asset.browser_download_url.clone()) {continue}
+            if asset.name==DEB_NAME {package+=1u64}
+            else if asset.name==DEB_DIGEST {digest+=1u64}
+            else if asset.name==BUNDLE_NAME {bundle+=1u64}
+        }
+    }
+    package==1u64 && digest==1u64 && bundle==1u64
+}
+
+pub fn deb_version(tag:str)->Option<str> {
+    if version_rank(tag).is_none() {return .None}
+    .Some(tag[1u64..tag.len()].clone().replace("-alpha.","~alpha."))
 }
 
 pub fn check_release(installed:str)->str needs {std.sys.Process,std.sys.Clock} {

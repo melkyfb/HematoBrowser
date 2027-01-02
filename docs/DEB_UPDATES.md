@@ -11,7 +11,63 @@ commit and hosted-runner policy before publishing the release.
 
 The shared bundle filename remains unchanged for existing portable clients.
 A prior release bundle that attests only TAR.GZ/BIN cannot authenticate
-the DEB; checksum alone is not authentication. A DEB still requires
-explicit package-manager installation at this milestone. No new privileged
-installer or automatic system update has been enabled by this infrastructure
-change.
+the DEB; checksum alone is not authentication. This provenance infrastructure
+does not itself install packages. The explicit authorized DEB upgrade
+boundary is described below; automatic system upgrades remain disabled.
+
+## Explicit authenticated package-manager upgrade
+
+The native Linux package launcher exposes Install DEB only for the installed
+amd64 `hemato-browser` DEB under the fixed root-owned `/opt/hemato-browser`
+location, with a matching dpkg database version and an available OS polkit
+launcher. RPM, TAR and managed portable BIN paths are unchanged. Clicking
+Update checks availability; a separate Install DEB click is required before
+the unprivileged worker downloads or verifies the selected package.
+
+The worker accepts only the newest eligible same-channel release, checked
+against the official repository's HTTPS metadata, exact tag commit, fixed
+DEB/digest/bundle asset names, bounded single CDN redirect and download size.
+It requires trusted system GitHub CLI 2.102 or newer; older or unsigned
+packages fail closed. The exact DEB SHA-256, Sigstore subject, immutable
+repository identity, signer workflow, source ref/commit and hosted-runner
+predicate are checked. Package control identity, architecture and version,
+bounded canonical GNU tar and source/engine stamps are verified. Only
+ordinary generated control fields and the known dependency pattern are
+accepted; Conflicts, Replaces, Provides, Breaks, Essential, Pre-Depends and
+other unrelated-package directives are refused. No new maintainer scripts,
+special files, unsafe symlinks or unexpected system destinations are
+accepted; no package data is extracted for this preflight.
+
+Only after unprivileged verification does the worker invoke the fixed
+root-owned updater through `pkexec --disable-internal-agent`, with a
+minimal fixed environment. The desktop OS authorization agent, not the
+browser or any webpage, presents administrator approval. No sudo, silent
+elevation or automatic DEB update. If the desktop authorization agent or
+trusted verifier is unavailable or approval is cancelled, the update fails
+and the existing installation remains available for ordinary package-manager
+maintenance.
+
+The elevated worker receives a bounded byte frame over stdin (30-second
+receipt deadline), never a user-supplied filesystem path. It checks actual
+installed dpkg state, current release metadata and source identity again,
+checks existing destination ancestry and a root-owned sticky staging parent,
+writes its own root-owned private stage, independently verifies the checksum,
+publisher provenance and package data/control layout, and then invokes
+fixed `/usr/bin/dpkg --refuse-downgrade --skip-same-version --install` on
+that copy. The exact authenticated tag, source and engine stamps and
+essential runtime layout are verified again after completion by root and the user worker.
+A synthetic headless smoke runs only as the original ordinary user.
+No frontend timeout interrupts the package manager after authorization;
+restart the browser after successful installation. The package-manager
+transaction follows normal dpkg behavior, including existing package scripts
+and trusted system triggers; an unrelated package lock,
+missing dependency or administrator refusal is a failure, not automatic
+dependency installation or a promise of rollback.
+
+The tests use the real native worker, real dpkg/dpkg-deb and a private
+package database in an unprivileged user/mount/network namespace. The test
+namespace's fixed GitHub API/verifier binaries are synthetic fixtures;
+they exercise rejection, replay, cleanup, receipt timeout, and package
+manager behavior without writing to the host. Real signed DEB publisher
+verification additionally requires a newly tagged release; previously
+published bundles cannot authenticate their DEB.

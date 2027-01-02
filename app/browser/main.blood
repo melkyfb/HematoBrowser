@@ -347,9 +347,10 @@ fn draw_update_notice(d:u64,win:u64,gc:u64,width:u32,height:u32,status:str) need
     if !update_notice(status) || width<24u32 || height<=108u32 {return}
     let panel_w=std.num.min(width-16u32,720u32)
     let managed=portable_launcher().is_some() && panel_w>=280u32 && height>=226u32
-    rect(d,win,gc,8i32,108i32,panel_w,std.num.min(height-108u32,if managed {118u32} else {90u32}),0x202b38u64)
+    let deb=available_deb_tag(status).is_some() && panel_w>=280u32 && height>=226u32
+    rect(d,win,gc,8i32,108i32,panel_w,std.num.min(height-108u32,if managed || deb {118u32} else {90u32}),0x202b38u64)
     let cap=if panel_w>24u32 {(panel_w-24u32).to_u64()/6u64} else {0u64}
-    let lines:Vec<str>=[status.clone(),"Official releases: github.com/melkyfb/HematoBrowser/releases",if managed {"Only verified releases activate on the next launch."} else {"Package or archive: install updates manually. Click to dismiss."}]
+    let lines:Vec<str>=[status.clone(),"Official releases: github.com/melkyfb/HematoBrowser/releases",if managed {"Only verified releases activate on the next launch."} else if deb {"Verify DEB, then approve installation in the OS prompt."} else {"Package or archive: install updates manually. Click to dismiss."}]
     for i in 0u64..lines.len() {
         let line=lines[i]
         let y=130u64+24u64*i
@@ -360,6 +361,9 @@ fn draw_update_notice(d:u64,win:u64,gc:u64,width:u32,height:u32,status:str) need
         label(d,win,gc,26i32,213i32,"Enable auto",0xe6edf6u64)
         rect(d,win,gc,144i32,198i32,116u32,22u32,0x33495du64)
         label(d,win,gc,150i32,213i32,"Disable auto",0xe6edf6u64)
+    } else if deb {
+        rect(d,win,gc,20i32,198i32,136u32,22u32,0x33495du64)
+        label(d,win,gc,26i32,213i32,"Install DEB",0xe6edf6u64)
     }
 }
 
@@ -675,6 +679,14 @@ fn show_pixels(pixels: [u8], renderer: str, network:str, demo: str, run_js: bool
                     }
                 }
                 bookmarks.opened=false
+            } else if public && available_deb_tag(status).is_some() && width>=296u32 && height>=226u32 && y>=198u64 && y<226u64 {
+                let tag=available_deb_tag(status)??""
+                if x>=20u64 && x<156u64 {
+                    cancel_pending(mut pending)
+                    status="Update verifying DEB; OS approval may appear..."
+                    redraw(d,win,gc,surface,interactive,public,width,height,nav,editor,status,tabs,active,bookmarks,history,menu,build)
+                    status=install_deb_update(tag)
+                } else {status=""}
             } else if public && update_notice(status) && portable_launcher().is_some() && width>=296u32 && height>=226u32 && y>=198u64 && y<226u64 {
                 if x>=20u64 && x<136u64 {status=configure_auto_update(true)}
                 else if x>=144u64 && x<260u64 {status=configure_auto_update(false)}
