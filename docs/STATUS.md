@@ -661,3 +661,25 @@ candidate. The launcher atomically commits one active/previous/highest state,
 retains the prior version and supports explicit rollback. Historical unsigned
 releases, obsolete GitHub CLI, and package-manager installs fail closed for
 automatic installation. See [UPDATES.md](UPDATES.md).
+
+
+## Bloodium break-spaces and bounded fleet pin
+
+The host pins standalone Bloodium main `81b1c80797de67126c75574274492ad8190e683e`
+including PRs #12 and #13. The cascade now distinguishes
+`white-space:break-spaces` from `pre`, preserving ASCII whitespace
+and allowing a break after each preserved separator. Leading and
+trailing spaces, whitespace-only lines, forced breaks and scoped
+intrinsic measurements are covered by native tests. Tab stops,
+Unicode line breaking and mixed-node intrinsic sizing remain incomplete.
+
+The additive [BEF fleet API](https://github.com/melkyfb/Bloodium/blob/81b1c80797de67126c75574274492ad8190e683e/docs/BEF_FLEET.md)
+owns 1–16 trusted local views with a rotating cursor and alternating
+same-view candidate/input scheduling. It advances one pending
+operation per tick; view identities remain isolated, and closing a
+view or the whole fleet consumes owned renderer workers. The Linux
+release harness runs the upstream `embed_fleet_integration.py` suite
+alongside the existing same-view regression. The native host continues
+to own a single BEF Session directly, not a fleet; no new browser tabs,
+remote browsing, scripts, credentials, networking capabilities or
+Windows renderer containment are introduced.

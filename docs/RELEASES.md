@@ -85,8 +85,11 @@ Uninstall using Windows Settings > Installed apps. WiX product and bundle
 upgrade identities are fixed to their respective families; MSI's numeric
 version preserves alpha order. An older installer is not the update path.
 
-**Update policy:** see [distribution and signed update architecture](UPDATES.md).
-There are no automatic update checks or installations in this alpha.
+**Update policy:** see [distribution and update architecture](UPDATES.md).
+New managed per-user Linux BIN installations can opt in to authenticated
+portable activation on the next launch, with provenance validation, private
+staging and explicit rollback. Historical unsigned releases, old/unmanaged
+archives, DEB/RPM and Windows cannot automatically install updates.
 
 ## Portable archives
 
@@ -121,15 +124,18 @@ The Python test harness is not included or needed to launch the binaries.
 `SOURCE_COMMIT` identifies the source revision. Verify downloaded archives
 against their `.sha256` files before extraction (`sha256sum -c` on Linux;
 `Get-FileHash -Algorithm SHA256` on Windows). SHA-256 checks for corruption;
-it is not a code-signing certificate. Independent security review, signed
-installers and verified automatic updates remain release gates.
+it is not a code-signing certificate. Tagged Linux archive/BIN publication
+uses GitHub/Sigstore build provenance; other packages remain unsigned and
+independent security review remains a release gate.
 
 ## Build/distribution pipeline
 
 The workflow pins Blood v0.0.28 and the exact upstream toolchain archive
 hashes, builds from source on Linux and Windows, and runs the appropriate
 native regression suite before generating installers from those same
-checksummed archives. Linux CI inspects/extracts DEB/RPM, launches the
+checksummed archives. The Linux engine gate includes the pinned BEF
+standalone fleet regression (fair polling, view identity, fault isolation
+and child cleanup); the native host still embeds one trusted-local view. Linux CI inspects/extracts DEB/RPM, launches the
 installed-path CLI and GUI, and checks the portable install/corruption
 policy. Windows CI uses WiX 3.14.1 to build an MSI and an offline EXE
 containing it, then exercises actual installation, CLI and uninstall from
