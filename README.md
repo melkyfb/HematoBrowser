@@ -1,5 +1,11 @@
 # HematoBrowser
 
+![HematoBrowser — Browse on your own terms.](docs/assets/readme-banner.svg)
+
+[![Native Linux / Windows CI](https://github.com/melkyfb/HematoBrowser/actions/workflows/distributions.yml/badge.svg?branch=main)](https://github.com/melkyfb/HematoBrowser/actions/workflows/distributions.yml)
+
+[Releases](https://github.com/melkyfb/HematoBrowser/releases) · [Bloodium engine](https://github.com/melkyfb/Bloodium) · [Browser-first gates](docs/BROWSER_FIRST.md)
+
 HematoBrowser is an experimental browser built in Blood. **Bloodium** is its reusable web engine and, eventually, its standalone browser platform. [Bloodium](https://github.com/melkyfb/Bloodium) is an independent engine repository pinned at `vendor/bloodium` as a Git submodule. Neither embeds Chromium, Blink, V8 or WebKit. Chromium's architecture is a reference, while web standards and reproducible conformance suites define behavior.
 
 **Status: pre-alpha laboratory software.** Trusted local fixtures and loopback HTTP are supported; an experimental headless HTTPS path now renders static public UTF-8 HTML with the pinned, unaudited Blood TLS 1.3 provider. Remote scripts are disabled. No production security or standards-conformance claim; do not enter credentials. Renderer children use preliminary Linux x86-64 seccomp and resource limits. The X11/XWayland laboratory supports bounded static public HTTPS pages with restricted same-origin resources, native navigation, keyboard shortcuts and up to four independent tabs. The legacy viewport is fixed at 800×600; an opt-in responsive mode supports bounded live reflow up to 1920×1200. Full CSS/JS conformance, general Internet navigation and native Windows GUI remain pending.
