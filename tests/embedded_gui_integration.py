@@ -39,7 +39,15 @@ def launch(renderer, fixture=FIXTURE):
     p.stdin.close()
     try:
         until(p, lambda: len(windows()-before)==1, "embedded window did not open")
-        return p, int((windows()-before).pop(),16)
+        window=(windows()-before).pop()
+        # The title is set before XMapWindow. The root tree can already
+        # contain this window, but XGetImage on an unmapped window is a
+        # fatal X11 BadMatch rather than a transient pixel mismatch.
+        def viewable():
+            result=subprocess.run(["xwininfo","-id",window],capture_output=True,text=True)
+            return result.returncode==0 and re.search(r"Map State:\s+IsViewable",result.stdout) is not None
+        until(p,viewable,"embedded window did not become viewable")
+        return p,int(window,16)
     except BaseException:
         if p.poll() is None:p.terminate()
         p.wait(timeout=5)
