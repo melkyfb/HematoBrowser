@@ -609,3 +609,8 @@ Separate Win32 preview source uses direct Blood FFI and a bounded pure-engine RG
 ## Native tab history picker
 
 Ctrl+H or List → History opens a view of the active tab's pre-existing bounded history, newest first. There is no new URL database, cross-tab record, persistence or sync. The current marker and keyboard selection are distinct; an index-based jump restores the corresponding committed entry through the existing validated navigation path without truncating Forward history. Failed acquisition never commits the jump, and opening the picker discards drafts and cancels pending acquisition. Native tests cover keyboard/mouse, tab independence, failure retention, narrow viewports and pending cancellation.
+
+
+## Bloodium inter-word justification and cooperative load pin
+
+HematoBrowser pins standalone Bloodium main `9dd72e75476ce5d71b48a8759becbec807ab2a0d` (PRs #6 and #7). The renderer supports initial inter-word justification on soft-wrapped horizontal LTR lines with positive free width, while explicit-break, final and overlong lines remain unstretched. CSS Text parity is not claimed. The additive BEF begin/poll/cancel candidate API preserves the current committed local document and owns/reaps candidate children. The existing native host still uses synchronous `load_trusted` and dispatch; no cooperative product scheduling or multi-tab migration is claimed. Release validation includes the independently packaged pending-load regressions; history, update discovery, Windows preview and browser controls remain unchanged.

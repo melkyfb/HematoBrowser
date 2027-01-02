@@ -179,3 +179,6 @@ The Linux trusted-local BEF host uses the pinned multi-view API with an applicat
 
 
 The Linux experimental HTTPS GUI offers per-tab history (Ctrl+H or List → History). It uses only existing committed navigation entries and jumps to their index without creating a new history branch. History remains memory-only, and the release GUI gate exercises the native picker.
+
+
+The current engine pin includes soft-wrap inter-word text justification and cooperative trusted-local BEF candidate loading. The Linux package runs the upstream pending-load regression suite; the native product preview still consumes synchronous BEF loads. Neither complete CSS Text parity nor asynchronous BEF product navigation is claimed.
