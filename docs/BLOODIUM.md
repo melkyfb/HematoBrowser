@@ -288,3 +288,10 @@ painting, isolation, URL/link authority and size limits remain
 unchanged. See [Session protocol](SESSION_PROTOCOL.md) for the layout
 and validation rules. This is a reduction in pipe traffic, not
 incremental GPU presentation.
+
+
+The Linux browser shell now has an explicit native release-check control.
+It discovers advisory metadata from the fixed HematoBrowser GitHub release
+origin without granting network or installation capabilities to Bloodium
+or its renderer. See [UPDATES.md](UPDATES.md) for the manual installation
+boundary and signing prerequisites.

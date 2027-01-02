@@ -581,3 +581,19 @@ The Linux distribution bundles a trusted local fixture and `run-embedded-demo.sh
 ## Native bookmarks
 
 The browser host owns a bounded list of eight canonical committed pages, shared across tabs for the lifetime of the process. Ctrl+D or Save toggles membership; the saved state is independent of the current address draft or pending HTTPS destination. Ctrl+Shift+B or List opens a browser-owned overlay with selected row, keyboard navigation, pointer selection and Escape dismissal. A selection navigates through the existing validated local/HTTPS path and tab history. No persistence, sync, clipboard access, remote scripts, added network permissions or changes to Bloodium. The native X11 suite verifies exact mock worker requests, committed frame pixels, toggling, removing, reopening across tabs, pending navigation and narrow/short viewports.
+
+
+## Native Linux release discovery
+
+The browser-owned Update control and Ctrl+Shift+U check the exact locally
+installed release version against the fixed official GitHub API via a
+separate bounded OS curl process. Version comparisons, channel/draft
+filtering and exact repository and Linux archive/digest names limit the
+advisory result. The native panel gives the validated version and official
+release location for manual installation. Tagged Linux archives now
+carry the installer version; matching installers preserve it.
+
+This is explicit update discovery only, not download or execution.
+No signing trust root exists yet. See [UPDATES.md](UPDATES.md) for
+network and metadata bounds, unsigned-artifact limits and remaining
+activation gates.
