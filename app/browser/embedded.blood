@@ -44,6 +44,7 @@ fn embedded_dispatch(d:u64,win:u64,visual:u64,gc:u64,mut view:EmbeddedDisplay,mu
             view.accepting=false
             let _=X11.title(d,win,c"HematoBrowser - BEF trusted local (renderer lost)")
         },
+        // Includes WrongView: never route a token to another session or retry.
         .Rejected{reason:_}=>{
             view.accepting=false
             let _=X11.title(d,win,c"HematoBrowser - BEF trusted local (command rejected)")
@@ -127,7 +128,15 @@ fn embedded_window(mut session:bloodium.embed.Session,frame:bloodium.embed.Frame
 }
 
 fn run_embedded(renderer:str,html:str)->u8 needs {X11,std.sys.Process,std.sys.Clock} {
-    let session=bloodium.embed.open(renderer)
+    // The native preview has one host namespace and a single view. The issuer
+    // is consumed after allocating the session; its returned frame token
+    // carries the engine-owned view identity throughout this window's lifetime.
+    let .Some(issuer)=bloodium.embed.new_issuer(1u32) else {return 4u8}
+    let .Some(session)=bloodium.embed.open(mut issuer,renderer) else {
+        bloodium.embed.close_issuer(move issuer)
+        return 4u8
+    }
+    bloodium.embed.close_issuer(move issuer)
     let outcome=bloodium.embed.load_trusted(mut session,html)
     let code=match move outcome {
         .Frame{frame}=>if embedded_window(mut session,frame) {0u8} else {3u8},

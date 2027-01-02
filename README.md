@@ -282,7 +282,7 @@ Actual X11 chrome from a deterministic isolated integration fixture, not a live 
 
 ## Native BEF host preview
 
-HematoBrowser is the first application consumer of the pinned, independent [Bloodium Embedded Framework](https://github.com/melkyfb/Bloodium/blob/da5087000bc144149e9aa559876e86af07185a4a/docs/EMBEDDED_FRAMEWORK.md). Open the trusted local fixture in an embedded X11 window, without the address bar or browser navigation:
+HematoBrowser is the first application consumer of the pinned, independent [Bloodium Embedded Framework](https://github.com/melkyfb/Bloodium/blob/2747f2afd60b90ec4946837d05f56602fee32194/docs/EMBEDDED_FRAMEWORK.md). Open the trusted local fixture in an embedded X11 window, without the address bar or browser navigation:
 
 ```sh
 build/hemato-browser --embedded-local-ui "$PWD/build/hemato-session-renderer" < examples/embedded-local.html
@@ -294,7 +294,7 @@ build/hemato-browser --embedded-local-ui "$PWD/build/hemato-session-renderer" < 
 
 This screenshot is captured from the actual X11 preview running the bundled local fixture, not a mock.
 
-Resize, click a link and scroll. The host uses BEF's correlated frame token, never opens link destinations, and retains the last verified frame if a renderer fails. Closing the window consumes its session. The Linux archive also includes the independent CLI example `bin/hemato-embed-demo`. This is a static trusted-local experiment, not a CEF-compatible ABI or general web embedder. Existing local interactive and experimental static HTTPS browser modes remain separate; no Windows GUI, credential input, remote resources or scripts in BEF.
+Resize, click a link and scroll. The host allocates its single view through a linear BEF issuer and uses BEF's view-scoped correlated frame token, never opens link destinations, and retains the last verified frame if a renderer fails. Closing the window consumes its session. The Linux archive also includes the independent CLI example `bin/hemato-embed-demo`. This is a static trusted-local experiment, not a CEF-compatible ABI or general web embedder. Existing local interactive and experimental static HTTPS browser modes remain separate; no Windows GUI, credential input, remote resources or scripts in BEF.
 
 ## Chrome extension compatibility foundation
 
