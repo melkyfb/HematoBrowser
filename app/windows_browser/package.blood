@@ -1,10 +1,10 @@
 Package {
     name: "app.windows_browser"
     version: "0.1.0"
-    deps: [Dep { name: "bloodium" }, Dep { name: "gfx.raster" }]
-    caps: [.Stdio, .Env]
+    deps: [Dep { name: "bloodium" }, Dep { name: "gfx.raster" }, Dep { name: "hemato.build_info" }]
+    caps: [.Stdio, .Env, .Fs]
     ffi: Ffi {
-        symbols: ["CreateWindowExA", "DestroyWindow", "IsWindow", "ShowWindow", "GetMessageA", "TranslateMessage", "DispatchMessageA", "GetClientRect", "BeginPaint", "EndPaint", "StretchDIBits", "InvalidateRect", "SetTimer", "KillTimer"]
-        windows: Link { libs: ["user32", "gdi32"] }
+        symbols: ["CreateWindowExA", "DestroyWindow", "IsWindow", "ShowWindow", "GetMessageA", "TranslateMessage", "DispatchMessageA", "GetClientRect", "BeginPaint", "EndPaint", "StretchDIBits", "InvalidateRect", "SetTimer", "KillTimer", "GetModuleFileNameW", "WideCharToMultiByte"]
+        windows: Link { libs: ["user32", "gdi32", "kernel32"] }
     }
 }

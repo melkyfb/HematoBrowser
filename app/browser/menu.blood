@@ -1,0 +1,130 @@
+/// Browser-owned menu state. No rendered page can activate these commands.
+namespace app.browser
+
+@derive(Copy)
+struct MainMenu {
+    panel:u64
+    selected:u64
+}
+
+fn closed_menu()->MainMenu {MainMenu{panel:0u64,selected:0u64}}
+
+fn installed_version()->str needs {std.sys.Env} {
+    let tag=std.sys.Env.var("HEMATO_INSTALLED_VERSION")??""
+    if hemato.updates.version_rank(tag).is_some() {tag} else {""}
+}
+
+fn build_stamp(name:str)->str needs {std.sys.Env} {
+    let value=std.sys.Env.var(name)??""
+    if value.len()!=40u64 {return "Unavailable"}
+    for byte in std.bytes.of_str(value) {
+        if !((byte>=48u8 && byte<=57u8) || (byte>=97u8 && byte<=102u8)) {return "Unavailable"}
+    }
+    value
+}
+
+fn change_text(name:str,fallback:str)->str needs {std.sys.Env} {
+    let text=std.sys.Env.var(name)??""
+    if text.len()==0u64 || text.len()>180u64 {return fallback.clone()}
+    for byte in std.bytes.of_str(text) {if byte<32u8 || byte>126u8 {return fallback.clone()}}
+    text
+}
+
+fn title_text(base:str,version:str)->str {
+    if hemato.updates.version_rank(version).is_none() {return base.clone()}
+    "${base} | ${version}"
+}
+
+fn window_title(d:u64,win:u64,base:str) needs {X11,std.sys.Env} {
+    let title=title_text(base,installed_version())
+    provide {std.mem.Arena} {
+        let .Ok(c)=try std.ffi.CStr.from_str(title) else {return}
+        let _=X11.title(d,win,c)
+    }
+}
+
+fn menu_left(width:u32)->u32 {
+    if width>248u32 {width-248u32} else {0u32}
+}
+
+fn menu_button(x:u64,y:u64,width:u32)->bool {
+    width>=360u32 && x>=(width-34u32).to_u64() && x<(width-6u32).to_u64() && y>=48u64 && y<72u64
+}
+
+fn menu_hit(x:u64,y:u64,width:u32,height:u32)->u64 {
+    let left=menu_left(width).to_u64()
+    if x<left || x>=width.to_u64() || y<108u64 || y>=height.to_u64() || y>=192u64 {return 0u64}
+    (y-108u64)/28u64+1u64
+}
+
+fn menu_choose(mut m:MainMenu,choice:u64)->bool {
+    m=MainMenu{panel:if choice==1u64 {2u64} else if choice==3u64 {3u64} else {0u64},selected:0u64}
+    choice==2u64
+}
+
+fn menu_text(d:u64,win:u64,gc:u64,x:u32,y:u32,width:u32,text:str,color:u64) needs {X11} {
+    let cap=if width>20u32 {(width-20u32).to_u64()/6u64} else {0u64}
+    label(d,win,gc,x.to_i32(),y.to_i32(),text[0u64..text.floor_char_boundary(std.num.min(cap,text.len()))].clone(),color)
+}
+
+fn draw_main_menu(d:u64,win:u64,gc:u64,width:u32,height:u32,m:MainMenu) needs {X11,std.sys.Env} {
+    if width>=360u32 {
+        let x=(width-34u32).to_i32()
+        rect(d,win,gc,x,48i32,28u32,24u32,if m.panel!=0u64 {0x33495du64} else {0x202b38u64})
+        let _=X11.foreground(d,gc,0xe6edf6u64)
+        for y in [54i32,60i32,66i32] {
+            let _=X11.line(d,win,gc,x+7i32,y,x+21i32,y)
+        }
+    }
+    if m.panel==0u64 || height<=108u32 || width<24u32 {return}
+    let left=if m.panel==1u64 {menu_left(width)} else {0u32}
+    let pw=width-left
+    rect(d,win,gc,left.to_i32(),108i32,pw,std.num.min(height-108u32,if m.panel==1u64 {84u32} else {240u32}),0x202b38u64)
+    if m.panel==1u64 {
+        let labels:Vec<str>=["Downloads","Favorites","About HematoBrowser"]
+        for i in 0u64..3u64 {
+            let y=108u32+28u32*i.to_u32()
+            if y>=height {break}
+            if i==m.selected {rect(d,win,gc,left.to_i32(),y.to_i32(),pw,std.num.min(28u32,height-y),0x33495du64)}
+            menu_text(d,win,gc,left+12u32,y+19u32,pw,labels[i],0xe6edf6u64)
+        }
+        return
+    }
+    let version=installed_version()
+    let lines:Vec<str>=if m.panel==2u64 {
+        ["Downloads","Download management is not implemented in this preview.","Files are not saved by the public HTTPS laboratory.","Esc or click to close"]
+    } else {
+        ["About HematoBrowser",if version.len()>0u64 {"Installed version: ${version}"} else {"Development build - release version unavailable"},
+        "Source: ${build_stamp("HEMATO_SOURCE_COMMIT")}","Bloodium: ${build_stamp("HEMATO_SOURCE_BLOODIUM_COMMIT")}","Recent included commits:",
+        change_text("HEMATO_CHANGE_1","Release changes unavailable"),change_text("HEMATO_CHANGE_2",""),change_text("HEMATO_CHANGE_3",""),
+        "Experimental preview; no credentials or private browsing.","Esc or click to close"]
+    }
+    for i in 0u64..lines.len() {
+        let y=129u32+22u32*i.to_u32()
+        if y>=height {break}
+        // Control characters and unbounded external metadata never reach X11.
+        let text=lines[i]
+        if text.len()>256u64 {continue}
+        let valid=true
+        for byte in std.bytes.of_str(text) {if byte<32u8 || byte>126u8 {valid=false;break}}
+        if valid {menu_text(d,win,gc,12u32,y,pw,text,if i==0u64 {0x65c4efu64} else {0xe6edf6u64})}
+    }
+}
+
+test "menu title reports a validated installed build only" {
+    assert title_text("HematoBrowser","v0.1.0-alpha.21")=="HematoBrowser | v0.1.0-alpha.21"
+    assert title_text("HematoBrowser","v0.1.0-alpha.999")=="HematoBrowser"
+    assert title_text("HematoBrowser","")=="HematoBrowser"
+}
+
+test "menu rows are bounded and favorites delegates to existing overlay" {
+    let m=closed_menu()
+    assert menu_button(780u64,60u64,800u32)
+    assert !menu_button(780u64,80u64,800u32)
+    assert menu_hit(700u64,140u64,800u32,600u32)==2u64
+    assert menu_hit(700u64,140u64,800u32,130u32)==0u64
+    assert menu_choose(mut m,2u64)
+    assert m.panel==0u64
+    assert !menu_choose(mut m,3u64)
+    assert m.panel==3u64
+}

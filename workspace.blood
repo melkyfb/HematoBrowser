@@ -35,6 +35,7 @@ Workspace {
         "vendor/bloodium/app/extension_lab",
         "vendor/bloodium/app/extension_registry_lab",
         "vendor/bloodium/app/extension_profile_lab",
+        "host/build_info",
         "host/updates",
         "app/updater",
         "app/browser",

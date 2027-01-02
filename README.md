@@ -279,6 +279,8 @@ Actual X11 chrome screenshot from the deterministic isolated GUI fixture (no liv
 
 In the experimental HTTPS window, Ctrl+D or the **Save** button toggles the currently displayed, committed page. **Saved** indicates membership in the favorites list. Ctrl+Shift+B or **List** opens up to eight process-local favorites shared by all tabs. Use Up/Down and Enter, or click a row, to open a favorite through the same validated navigation path; Escape or a click outside dismisses the list. Draft addresses and pending destinations are never saved. Favorites are not written to disk and are lost when the browser closes. No sync or persistent profile is implemented.
 
+The native [main menu and About panel](docs/NATIVE_MENU.md) opens from the tab strip or Ctrl+Shift+M. The installed Linux title includes the validated active release version; About shows local build revisions and recent included changes without a network lookup. Favorites uses the existing session-only picker; Downloads explicitly reports that download management is not implemented. The Windows trusted-only native preview also displays its adjacent release version in its title.
+
 ![Actual native favorites overlay](docs/screenshots/native-bookmarks.png)
 
 Actual X11 chrome from a deterministic isolated integration fixture, not a live website or mockup.

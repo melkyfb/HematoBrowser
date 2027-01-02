@@ -25,7 +25,7 @@ for suite in integration ipc_integration sandbox_integration raster_integration 
     python3 "vendor/bloodium/tests/$suite.py"
 done
 if [[ ${RELEASE_GUI_TESTS:-1} == 1 ]]; then
-    for suite in browser_integration navigation_integration session_gui_integration link_gui_integration link_policy_integration web_gui_integration viewport_gui_integration scroll_gui_integration address_gui_integration embedded_gui_integration bookmarks_gui_integration updates_gui_integration tab_history_gui_integration; do
+    for suite in browser_integration navigation_integration session_gui_integration link_gui_integration link_policy_integration web_gui_integration viewport_gui_integration scroll_gui_integration address_gui_integration embedded_gui_integration bookmarks_gui_integration updates_gui_integration tab_history_gui_integration menu_gui_integration; do
         echo "=== $suite ==="
         REQUIRE_GUI_RESIZE=1 xvfb-run -a -s '-screen 0 1280x800x24' python3 -u "tests/$suite.py"
     done
@@ -35,6 +35,7 @@ fi
 cp -a vendor/bloodium/examples "$bundle/examples"
 cp examples/embedded-local.html "$bundle/examples/embedded-local.html"
 cp docs/RELEASES.md "$bundle/RELEASES.md"
+python3 -B scripts/build-changes.py "$bundle/RELEASE_CHANGES"
 cp -a vendor/bloodium/docs/licenses "$bundle/licenses"
 # Tagged release archives and all derived installers share the exact tag.
 if [[ ${GITHUB_REF_TYPE:-} == tag ]]; then

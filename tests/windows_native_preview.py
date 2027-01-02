@@ -3,11 +3,26 @@
 import ctypes as C
 from ctypes import wintypes as W
 import subprocess
+import shutil
+import tempfile
 import sys
 import time
 from pathlib import Path
 
 exe = Path(sys.argv[1]).resolve()
+# Branch builds have no release identity. Exercise a versioned private copy
+# without inventing a tag in the distributable preview.
+fixture = tempfile.TemporaryDirectory(prefix="hemato-title-")
+release_stamp = exe.with_name("INSTALLER_VERSION")
+if release_stamp.exists():
+    version = release_stamp.read_text(encoding="ascii").strip()
+else:
+    version = "v0.1.0-alpha.123"
+    copy = Path(fixture.name) / exe.name
+    shutil.copy2(exe, copy)
+    copy.with_name("INSTALLER_VERSION").write_text(version+"\n", encoding="ascii")
+    exe = copy
+expected_title = "HematoBrowser | Trusted Windows Preview | " + version
 for args in ([], ["https://example.com"], ["--trusted-demo", "local.html"]):
     result = subprocess.run([exe, *args], capture_output=True, timeout=15)
     assert result.returncode == 2, (args, result.returncode, result.stderr)
@@ -43,7 +58,7 @@ def wait_for(predicate, message):
     raise AssertionError(message)
 
 def find_preview():
-    hwnd = find(None, "HematoBrowser | Trusted Windows Preview")
+    hwnd = find(None, expected_title)
     if not hwnd or not visible(hwnd):
         return None
     pid = W.DWORD()
@@ -98,4 +113,5 @@ with subprocess.Popen([exe, "--trusted-demo"], stdout=subprocess.PIPE, stderr=su
         if proc.poll() is None:
             proc.kill()
             proc.wait()
-print("ok: actual Win32 HWND, rendered RGB/orientation, resized paint, WM_CLOSE, argument refusal")
+fixture.cleanup()
+print("ok: actual versioned Win32 HWND, rendered RGB/orientation, resized paint, WM_CLOSE, argument refusal")

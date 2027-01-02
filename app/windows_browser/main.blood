@@ -44,6 +44,8 @@ extern service Win32 {
     fn invalidate(hwnd:u64,rect:u64,erase:i32)->i32 = "InvalidateRect"
     fn timer(hwnd:u64,id:u64,ms:u32,callback:u64)->u64 = "SetTimer"
     fn kill_timer(hwnd:u64,id:u64)->i32 = "KillTimer"
+    fn module_path(module:u64,@ptr mut buffer:[u16],size:u32)->u32 = "GetModuleFileNameW"
+    fn utf8(codepage:u32,flags:u32,@ptr wide:[u16],len:i32,@ptr mut bytes:[u8],size:i32,default_char:u64,used_default:u64)->i32 = "WideCharToMultiByte"
 }
 
 /// x86-64 MSG and PAINTSTRUCT use 8-byte aligned storage. Their buffers
@@ -64,10 +66,32 @@ fn draw(hwnd:u64,dib:[u8])->bool needs {Win32} {
     result && ended!=0i32
 }
 
-fn run_window(dib:[u8])->bool needs {Win32} {
+// Read only the adjacent bounded release stamp, never a working-directory
+// file, URL, environment override, or latest-release lookup.
+fn preview_title()->str needs {Win32,std.sys.Fs} {
+    let base="HematoBrowser | Trusted Windows Preview"
+    let wide=Vec.filled(4096u64,0u16)
+    let n=Win32.module_path(0u64,mut wide.items.slice_mut(0u64,4096u64),4096u32)
+    if n==0u32 || n>=4096u32 {return base}
+    let bytes=Vec.filled(16384u64,0u8)
+    let k=Win32.utf8(65001u32,128u32,wide[0u64..n.to_u64()],n.to_i32(),mut bytes.items.slice_mut(0u64,16384u64),16384i32,0u64,0u64)
+    if k<=0i32 || k>=16384i32 {return base}
+    let .Ok(path)=try std.text.from_utf8_slice(bytes[0u64..k.to_u64()]) else {return base}
+    let parts=path.split("\\")
+    if parts.len()<2u64 {return base}
+    let file=parts[parts.len()-1u64]
+    let stamp_path="${path[0u64..path.len()-file.len()] }INSTALLER_VERSION"
+    let .Ok(stamp)=try std.sys.Fs.read_regular_bounded(stamp_path,32u64) else {return base}
+    let .Ok(text)=try stamp.to_str() else {return base}
+    let version=text.trim().clone()
+    if hemato.build_info.version_rank(version).is_none() {return base}
+    "${base} | ${version}"
+}
+
+fn run_window(dib:[u8])->bool needs {Win32,std.sys.Fs} {
     // The pre-registered system STATIC class avoids a callback trampoline.
     // Process paint/close ourselves and delegate other messages normally.
-    let hwnd=Win32.create(0u32,std.bytes.of_str("STATIC\0"),std.bytes.of_str("HematoBrowser | Trusted Windows Preview\0"),0x00cf0000u32,100i32,100i32,820i32,640i32,0u64,0u64,0u64,0u64)
+    let hwnd=Win32.create(0u32,std.bytes.of_str("STATIC\0"),std.bytes.of_str("${preview_title()}\0"),0x00cf0000u32,100i32,100i32,820i32,640i32,0u64,0u64,0u64,0u64)
     if hwnd==0u64 {return false}
     // WM_SIZE is usually delivered synchronously to the system class's
     // procedure, rather than through GetMessage. A native timer detects
@@ -121,7 +145,7 @@ fn run_window(dib:[u8])->bool needs {Win32} {
     ok && destroyed!=0i32
 }
 
-pub fn main()->u8 needs {std.sys.Stdio,std.sys.Env} {
+pub fn main()->u8 needs {std.sys.Stdio,std.sys.Env,std.sys.Fs} {
     let args=std.os.args()
     if args.len()!=1u64 || args[0]!="--trusted-demo" {
         std.sys.Stdio.eprintln("usage: hemato-windows-preview --trusted-demo (built-in static fixture only)")
