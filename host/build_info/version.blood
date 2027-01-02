@@ -27,4 +27,3 @@ pub fn version_rank(tag:str)->Option<u64> {
     if patch*1000u64+alpha>65535u64 {return .None}
     .Some(major*256000000u64+minor*1000000u64+patch*1000u64+alpha)
 }
-
