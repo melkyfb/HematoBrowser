@@ -4,7 +4,7 @@ namespace app.browser
 @derive(Eq)
 enum Page { Home, Demo, Web {url:str} }
 
-enum Action { Back, Forward, Reload, Navigate(Page), Follow(Page) }
+enum Action { Back, Forward, Reload, Navigate(Page), Follow(Page), Jump{index:u64} }
 
 struct Navigation {
     history: Vec<Page>
@@ -42,6 +42,7 @@ fn target(n: Navigation, a: Action) -> Option<Page> {
         .Reload => .Some(current_page(n))
         .Navigate(p) => .Some(p.clone())
         .Follow(p) => .Some(p.clone())
+        .Jump{index}=>if index<n.history.len() && index!=n.cursor {.Some(n.history[index].clone())} else {.None}
     }
 }
 
@@ -51,6 +52,7 @@ fn commit_navigation_result(mut n:Navigation,a:Action,final:Page) {
         .Back => {if n.cursor>0u64 {n.cursor-=1u64;n.history[n.cursor]=final.clone()}}
         .Forward => {if n.cursor+1u64<n.history.len() {n.cursor+=1u64;n.history[n.cursor]=final.clone()}}
         .Reload => {n.history[n.cursor]=final.clone()}
+        .Jump{index}=>{if index<n.history.len() && index!=n.cursor {n.cursor=index;n.history[index]=final.clone()}}
         .Navigate(p) | .Follow(p) => {
             let _=p
             if current_page(n)==final {return}
@@ -119,4 +121,19 @@ test "experimental address mode requires HTTPS and records only verified final r
     assert address(current_page(n))=="about:home"
     commit_navigation(mut n,Action.Forward)
     assert address(current_page(n))=="https://www.example.com/final"
+}
+
+test "jump targets a committed history entry without branching" {
+    let n=initial_navigation()
+    commit_navigation(mut n,Action.Navigate(Page.Demo))
+    commit_navigation(mut n,Action.Navigate(Page.Web{url:"https://example.com/"}))
+    assert target(n,Action.Jump{index:99u64}).is_none()
+    assert target(n,Action.Jump{index:2u64}).is_none()
+    assert target(n,Action.Jump{index:0u64}) is .Some(Page.Home)
+    assert n.cursor==2u64 && n.history.len()==3u64
+    commit_navigation_result(mut n,Action.Jump{index:0u64},Page.Home)
+    assert n.cursor==0u64 && n.history.len()==3u64
+    assert target(n,Action.Forward) is .Some(Page.Demo)
+    commit_navigation(mut n,Action.Jump{index:2u64})
+    assert n.cursor==2u64 && n.history.len()==3u64
 }

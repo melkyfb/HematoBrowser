@@ -604,3 +604,8 @@ HematoBrowser updates to the standalone Bloodium main revision containing the BE
 ## Windows native preview
 
 Separate Win32 preview source uses direct Blood FFI and a bounded pure-engine RGBA fixture, with independent DIB conversion regressions. The Windows CI packaging gate builds and runs an actual HWND pixel/resize/close test before publishing a separate preview ZIP. Headless installers are unchanged; this is not a Windows renderer sandbox or public browser. See [Windows preview](WINDOWS_PREVIEW.md).
+
+
+## Native tab history picker
+
+Ctrl+H or List → History opens a view of the active tab's pre-existing bounded history, newest first. There is no new URL database, cross-tab record, persistence or sync. The current marker and keyboard selection are distinct; an index-based jump restores the corresponding committed entry through the existing validated navigation path without truncating Forward history. Failed acquisition never commits the jump, and opening the picker discards drafts and cancels pending acquisition. Native tests cover keyboard/mouse, tab independence, failure retention, narrow viewports and pending cancellation.

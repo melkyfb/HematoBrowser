@@ -176,3 +176,6 @@ The experimental Linux HTTPS GUI supports process-local favorites: Ctrl+D / Save
 
 
 The Linux trusted-local BEF host uses the pinned multi-view API with an application-scoped view issuer; it remains a single-window preview. The packaged engine's two-view regression suite checks independent renderer ownership and wrong-view token refusal. The pin also carries flex column alignment improvements.
+
+
+The Linux experimental HTTPS GUI offers per-tab history (Ctrl+H or List → History). It uses only existing committed navigation entries and jumps to their index without creating a new history branch. History remains memory-only, and the release GUI gate exercises the native picker.
