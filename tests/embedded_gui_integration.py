@@ -686,6 +686,162 @@ while True:
         if p.poll() is None:p.terminate()
         p.wait(timeout=5)
 
+# Explicit background sleep keeps cached pixels but releases one real worker.
+p,w=launch(RENDERER,mode="--embedded-local-tabs")
+try:
+    until(p,lambda:len(child_ids(p))==2 and pixel(w,250,200)==0x123456,"two views did not load")
+    workers=set(child_ids(p))
+    resize(w,380,332)
+    until(p,lambda:pixel(w,250,200)==0x257733,"first view did not reflow to saved viewport")
+    time.sleep(.1)
+    click(w,250,200,5)
+    until(p,lambda:pixel(w,250,260)==0x456789,"first view did not scroll")
+    click(w,180,15)
+    until(p,lambda:pixel(w,250,260)==0x257733,"peer did not show")
+    time.sleep(.1)
+    click(w,330,15)  # explicit Sleep other button; peer remains selected
+    until(p,lambda:len(child_ids(p))==1 and pixel(w,4,4)==0x35304a,"inactive view did not sleep")
+    old=(workers-set(child_ids(p))).pop()
+    peer=child_ids(p)[0];reap_assert(old)
+    assert pixel(w,250,260)==0x257733
+    click(w,45,15)
+    until(p,lambda:len(child_ids(p))==2 and pixel(w,4,4)==0x31465a,"sleeping view did not resume")
+    assert pixel(w,250,260)==0x456789, "resume lost retained scroll"
+    fresh=(set(child_ids(p))-{peer}).pop()
+    assert fresh!=old
+    time.sleep(.1)
+    click(w,250,200,4)
+    until(p,lambda:pixel(w,250,260)==0x257733,"resumed view did not accept fresh input")
+    # Keyboard path sleeps only the inactive tab. Closing the selected view
+    # implicitly selects the sleeping peer and restores just that view.
+    key(w,115,5)
+    until(p,lambda:child_ids(p)==[fresh] and pixel(w,140,4)==0x35304a,"keyboard sleep did not retire peer")
+    reap_assert(peer)
+    key(w,119,4)
+    until(p,lambda:len(child_ids(p))==1 and fresh not in child_ids(p) and pixel(w,140,4)==0x31465a,"closing selected view did not resume sleeping peer")
+    reap_assert(fresh)
+    restored_peer=child_ids(p)[0]
+    assert restored_peer not in (old,peer,fresh) and pixel(w,250,260)==0x257733
+    close(p,w);reap_assert(restored_peer)
+    print("ok - explicit BEF sleep reaps inactive renderer; restores viewport/scroll; keyboard sleep and selected-close restore peer")
+finally:
+    if p.poll() is None:p.terminate()
+    p.wait(timeout=5)
+
+# Named real worker processes: sleep is never an implicit cancellation.
+# The intermediate restore frame must not leak onto the selected or peer tab.
+with tempfile.TemporaryDirectory(prefix="bef-sleep-gui-") as tmp:
+    root=Path(tmp)
+    wrapper=root/"renderer"
+    wrapper.write_text("#!/usr/bin/python3\n"+f"""
+import json,os,sys,time,struct
+from pathlib import Path
+root=Path({str(root)!r})
+pid=os.getpid()
+H=struct.Struct('<4sBBBBIIHHI')
+offset=0
+def gate(name):
+    end=time.monotonic()+25
+    while not (root/name).exists():
+        if time.monotonic()>end:sys.exit(1)
+        time.sleep(.01)
+def frame(seq,epoch,color,scroll=0,responsive=False):
+    prefix=struct.pack('<HH',800,600) if responsive else b''
+    sys.stdout.buffer.write(H.pack(b'BLS3' if responsive else b'BLS1',3 if responsive else 1,4,0,0,seq,epoch,scroll,600,len(prefix)+800*600*4))
+    sys.stdout.buffer.write(prefix+bytes.fromhex(color+'ff')*(800*600))
+    sys.stdout.buffer.flush()
+while True:
+    data=sys.stdin.buffer.read(H.size)
+    if not data:sys.exit(0)
+    magic,v,kind,flags,reserved,seq,epoch,x,y,n=H.unpack(data)
+    sys.stdin.buffer.read(n)
+    if kind==1:
+        (root/('load-'+str(pid))).write_text(str(epoch))
+        frame(seq,epoch,'112233' if epoch==1 else 'ff0000')
+    elif kind==2:
+        (root/('click-'+str(x))).write_text(str(pid))
+        if x==10:gate('release-old')
+        frame(seq,epoch,'223344' if x==10 else '445566' if x==20 else '8899aa',offset)
+    elif kind==7:
+        assert x==0 and y==120,(kind,x,y)
+        offset=y
+        if epoch>1:
+            (root/('restore-'+str(epoch))).write_text(str(pid))
+            gate('release-'+str(epoch))
+            # The third attempted generation is malformed. A later retry
+            # must preserve the original host snapshot and restore offset.
+            frame(seq,epoch+(epoch==3),'778899',offset)
+        else:
+            (root/'scroll-old').write_text(str(pid))
+            frame(seq,epoch,'334455',offset)
+    else:raise AssertionError((kind,seq,epoch,x,y))
+""")
+    wrapper.chmod(0o700)
+    p,w=launch(wrapper,mode="--embedded-local-tabs")
+    try:
+        until(p,lambda:len(child_ids(p))==2 and pixel(w,250,200)==0x112233,"initial sleep-test views absent")
+        time.sleep(.1)
+        click(w,10,200)
+        until(p,lambda:(root/'click-10').exists(),"old input not accepted")
+        old=int((root/'click-10').read_text())
+        peer=(set(child_ids(p))-{old}).pop()
+        click(w,180,15)
+        time.sleep(.1)
+        click(w,330,15)
+        time.sleep(.15)
+        assert set(child_ids(p))=={old,peer}, "sleep cancelled pending hidden input"
+        assert pixel(w,4,4)!=0x35304a
+        (root/'release-old').touch()
+        click(w,45,15)
+        until(p,lambda:pixel(w,250,200)==0x223344,"busy view failed to finish after sleep refusal")
+        time.sleep(.1);click(w,250,200,5)
+        until(p,lambda:(root/'scroll-old').exists() and pixel(w,250,200)==0x334455,"old scroll absent")
+        click(w,180,15);time.sleep(.1);key(w,115,5)
+        until(p,lambda:child_ids(p)==[peer] and pixel(w,4,4)==0x35304a,"idle background view not suspended")
+        reap_assert(old)
+        click(w,45,15)
+        until(p,lambda:(root/'restore-2').exists() and pixel(w,4,4)==0x51462b,"restore did not reach saved scroll command")
+        candidate=int((root/'restore-2').read_text())
+        assert pixel(w,250,200)==0x334455, "intermediate red restore frame exposed"
+        click(w,99,200)
+        time.sleep(.1)
+        assert not (root/'click-99').exists(), "input escaped to uncommitted resumed view"
+        click(w,180,15);time.sleep(.1);click(w,20,200)
+        until(p,lambda:(root/'click-20').exists() and pixel(w,250,200)==0x445566,"stalled restore blocked peer")
+        assert int((root/'click-20').read_text())==peer
+        click(w,45,15);time.sleep(.1);key(w,0xff1b)
+        until(p,lambda:child_ids(p)==[peer] and pixel(w,4,4)==0x35304a,"cancel did not preserve suspended snapshot")
+        reap_assert(candidate);assert pixel(w,250,200)==0x334455
+        key(w,114,4)
+        until(p,lambda:(root/'restore-3').exists(),"cancelled restoration did not retry")
+        malformed=int((root/'restore-3').read_text())
+        (root/'release-3').touch()
+        until(p,lambda:child_ids(p)==[peer] and pixel(w,4,4)==0x35304a,"malformed restore did not return to sleep")
+        reap_assert(malformed);assert pixel(w,250,200)==0x334455
+        click(w,45,15)
+        until(p,lambda:(root/'restore-4').exists(),"failed restoration did not retry")
+        resumed=int((root/'restore-4').read_text())
+        click(w,180,15)
+        (root/'release-4').touch()
+        until(p,lambda:pixel(w,4,4)==0x202c39,"hidden restoration did not complete")
+        assert pixel(w,250,200)==0x445566, "hidden restoration painted over peer"
+        click(w,45,15)
+        until(p,lambda:pixel(w,250,200)==0x778899,"final restored frame absent")
+        time.sleep(.1);click(w,30,200)
+        until(p,lambda:pixel(w,250,200)==0x8899aa and (root/'click-30').exists(),"fresh resumed input not accepted")
+        assert int((root/'click-30').read_text())==resumed
+        click(w,180,15);time.sleep(.1);click(w,330,15)
+        until(p,lambda:child_ids(p)==[peer] and pixel(w,4,4)==0x35304a,"repeated suspend not retired")
+        reap_assert(resumed)
+        click(w,45,15)
+        until(p,lambda:(root/'restore-5').exists(),"close-test restore not started")
+        pending=int((root/'restore-5').read_text())
+        close(p,w);reap_assert(pending);reap_assert(peer)
+        print("ok - gated BEF suspension refuses busy hidden view; cached pixels stay inert; resume cancel/failure/retry, peer isolation and pending close")
+    finally:
+        if p.poll() is None:p.terminate()
+        p.wait(timeout=5)
+
 if os.environ.get("BEF_SCREENSHOT"):
     # Reproducible capture of the actual native preview, not a mock or
     # another engine; no display other than this test window is read.
@@ -727,6 +883,31 @@ if os.environ.get("BEF_TABS_SCREENSHOT"):
         def chunk(kind,data):
             return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data)&0xffffffff)
         Path(os.environ["BEF_TABS_SCREENSHOT"]).write_bytes(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",800,632,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(raw))+chunk(b"IEND",b""))
+        close(p,w)
+    finally:
+        if p.poll() is None:p.terminate()
+        p.wait(timeout=5)
+if os.environ.get("BEF_SLEEP_SCREENSHOT"):
+    fixture=(Path(__file__).resolve().parents[1]/"examples/embedded-local.html").read_bytes()
+    p,w=launch(RENDERER,fixture,mode="--embedded-local-tabs")
+    try:
+        until(p,lambda:pixel(w,2,34)==0x101827 and len(child_ids(p))==2,"native fleet example not painted")
+        click(w,180,15)
+        until(p,lambda:pixel(w,2,34)==0x101827,"peer example not painted")
+        time.sleep(.1);click(w,330,15)
+        until(p,lambda:len(child_ids(p))==1 and pixel(w,4,4)==0x35304a,"screenshot view not sleeping")
+        img=x.XGetImage(d,w,0,0,800,632,0xffffffff,2)
+        assert img
+        raw=bytearray()
+        for yy in range(632):
+            raw.append(0)
+            for xx in range(800):
+                rgb=x.XGetPixel(img,xx,yy)
+                raw.extend(((rgb>>16)&255,(rgb>>8)&255,rgb&255))
+        x.XDestroyImage(img)
+        def chunk(kind,data):
+            return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data)&0xffffffff)
+        Path(os.environ["BEF_SLEEP_SCREENSHOT"]).write_bytes(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",800,632,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(raw))+chunk(b"IEND",b""))
         close(p,w)
     finally:
         if p.poll() is None:p.terminate()
