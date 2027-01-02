@@ -44,6 +44,12 @@ fn embedded_finish(d:u64,win:u64,visual:u64,gc:u64,mut view:EmbeddedDisplay,sess
                     X11.title(d,win,c"HematoBrowser - BEF trusted local (loading replacement; navigation blocked)")
                 } else if pending {
                     X11.title(d,win,c"HematoBrowser - BEF trusted local (loading replacement)")
+                } else if bloodium.embed.navigation_notice(session,frame.token) is .Some(notice) {
+                    match notice.kind {
+                        .Home=>X11.title(d,win,c"HematoBrowser - BEF trusted local (Local Home suggested; not followed)"),
+                        .Demo=>X11.title(d,win,c"HematoBrowser - BEF trusted local (Local Demo suggested; not followed)"),
+                        .Blocked=>X11.title(d,win,c"HematoBrowser - BEF trusted local (navigation blocked)")
+                    }
                 } else if frame.navigation_blocked {
                     X11.title(d,win,c"HematoBrowser - BEF trusted local (navigation blocked)")
                 } else {X11.title(d,win,c"HematoBrowser - BEF trusted local")}

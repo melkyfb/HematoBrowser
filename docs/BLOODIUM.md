@@ -308,3 +308,15 @@ exact current/parked token guards for document starts and exact observation
 guards for idle disposal. Distinct typed refusals are rendered without
 replaying input or bypassing the ceiling. The budget governs renderer handles
 owned by this local Fleet only, not CPU, RSS, process-wide or OS limits.
+
+
+### Host use of typed local navigation
+
+The X11 host reads only the engine's typed exact-frame Home/Demo/Blocked
+notice. Single-view mode reports it but never follows; fleet mode permits
+an explicit selected-tab Ctrl+Enter to replace with one of two registered
+trusted sources using the exact frame guard. The bounded worker budget
+remains mandatory, no implicit navigation, href, file or network authority
+is introduced, and the selected source is committed only after accepting
+new validated pixels. Reload and manual park/restore select the committed
+source. No actual arbitrary URL or resource bundle host integration claim.
